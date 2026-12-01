@@ -34,7 +34,7 @@ export function projectItems(list: ProjectLite[] | null | undefined, clientId?: 
 export interface DocLineInput { description: string; quantity: number; unit_price: number }
 type Row = { key: number; description: string; quantity: string; price: string }
 let rowKey = 1
-const toRow = (l: DocLineInput): Row => ({ key: rowKey++, description: l.description, quantity: String(l.quantity), price: fromAgorot(l.unit_price) })
+const toRow = (l: DocLineInput): Row => ({ key: rowKey++, description: l.description, quantity: String(l.quantity), price: l.unit_price ? fromAgorot(l.unit_price) : '' })
 
 /** הפקת הצעת מחיר / דרישת תשלום / קבלה בסאמיט.
  *  מתוך פרויקט אפשר להעביר שורות מוכנות (מוצרים ושעות אחרי עיגול) */
@@ -588,7 +588,7 @@ const MONTHS = ['ינו׳', 'פבר׳', 'מרץ', 'אפר׳', 'מאי', 'יונ�
 /** הכנסות מול הוצאות לפי חודש, ונקודת רווח. ציר הזמן מימין לשמאל */
 export function MonthlyChart({ data, onPick }: { data: { month: string; income: number; expenses: number }[]; onPick?(month: string): void }) {
   if (!data.length) return null
-  const W = 720, H = 220, P = { t: 14, b: 30, s: 8 }
+  const W = 1200, H = 230, P = { t: 14, b: 30, s: 8 }
   const max = Math.max(1, ...data.map(d => Math.max(d.income, d.expenses)))
   const min = Math.min(0, ...data.map(d => d.income - d.expenses))
   const span = max - min

@@ -8,6 +8,7 @@ import { WorkMenu, ActionMenu } from '../components/WorkMenu'
 import { QuickNote } from '../components/QuickNote'
 import { PaymentForm, ChargeForm, ChargeEditForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm } from '../components/Forms'
 import { SessionTitle } from '../components/SessionTitle'
+import { ClientFinance } from '../components/Finance'
 import { entrySeconds } from '../../../shared/time'
 import {
   CLIENT_KINDS, PAY_METHODS, PROJECT_STAGES, workKind,
@@ -26,7 +27,7 @@ export interface ClientDetail {
   notes: Note[]
   tasks: Reminder[]
 }
-type Tab = 'notes' | 'appts' | 'time' | 'ledger'
+type Tab = 'notes' | 'appts' | 'time' | 'ledger' | 'money'
 type Dialog = null | 'pay' | 'charge' | 'appt' | 'time' | 'edit' | 'project' | 'reminder'
 
 /** מספר ישראלי → קישור וואטסאפ */
@@ -101,7 +102,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
   ]
   const openTasks = d.tasks.filter(t => !t.done_at)
   const doneTasks = d.tasks.filter(t => t.done_at)
-  const tabs: [Tab, string, number][] = [['notes', 'הערות ומשימות', d.notes.length + openTasks.length], ['appts', 'תורים', d.all_appointments.length], ['time', 'סשנים', d.time.length], ['ledger', 'חשבון', ledger.length]]
+  const tabs: [Tab, string, number][] = [['notes', 'הערות ומשימות', d.notes.length + openTasks.length], ['appts', 'תורים', d.all_appointments.length], ['time', 'סשנים', d.time.length], ['ledger', 'חשבון', ledger.length], ['money', 'כספים', 0]]
 
   return (
     <div className="cp">
@@ -223,6 +224,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
           </div>)}
         </div> : <div className="empty">עוד לא נרשמו סשנים.</div>)}
 
+        {tab === 'money' && <ClientFinance clientId={c.id} />}
         {tab === 'ledger' && (ledger.length ? <div className="cp-rows">
           {ledger.map(r => <div key={r.id} className="cp-row">
             <span className="nowrap mute">{date(r.at)}</span>

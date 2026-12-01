@@ -22,7 +22,7 @@
 .legend i.inc { background: var(--gold) } .legend i.exp { background: var(--dim) } .legend i.prof { background: var(--ok); border-radius: 50% }
 
 /* גרף חודשי */
-.mchart { width: 100%; height: auto; display: block; margin-top: 8px }
+.mchart { width: 100%; height: auto; max-height: 280px; display: block; margin-top: 8px }
 .mchart .axis { stroke: var(--line2) }
 .mchart .inc { fill: var(--gold) }
 .mchart .exp { fill: var(--dim) }

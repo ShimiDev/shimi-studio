@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { Combo } from './Combo'
 import { Modal } from './Modal'
 import { clientItems } from './Forms'
-import { BankForm } from './Finance'
+import { BankForm, ymdShow } from './Finance'
 import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { money, date, toAgorot, fromAgorot } from '../format'
@@ -80,7 +80,7 @@ export function SumitPanel({ data, save }: { data: Settings; save(p: Partial<Set
         </form>
         <div className="field"><span>יתרה בחשבון העסק</span>
           <span className="row" style={{ gap: 6 }}>
-            <span>{data.bank_opening_balance != null ? `${money(data.bank_opening_balance)} נכון ל-${data.bank_opening_date ?? ''}` : 'לא הוזנה'}</span>
+            <span>{data.bank_opening_balance != null ? `${money(data.bank_opening_balance)} נכון ל-${ymdShow(data.bank_opening_date)}` : 'לא הוזנה'}</span>
             <button className="btn small" type="button" onClick={() => setBank(true)}>עדכון</button></span>
         </div>
       </div>
