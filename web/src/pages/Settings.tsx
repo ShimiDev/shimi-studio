@@ -4,6 +4,7 @@ import { useStore, useData } from '../store'
 import { toAgorot, fromAgorot, money } from '../format'
 import { ApiError } from '../api'
 import { SumitPanel } from '../components/SumitPanel'
+import { logout } from '../Login'
 import { BILLING_MODES, PRODUCT_UNITS, type Settings, type BillingMode, type Product, type ProductUnit, type ClientType, type Contact } from '../../../shared/types'
 
 /** פרטי האולפן שמופיעים בזימונים */
@@ -191,6 +192,37 @@ function ListsPanel() {
   )
 }
 
+/** כניסה למערכת: החלפת סיסמה ויציאה */
+function LoginPanel() {
+  const { toast, fail } = useStore()
+  const [v, setV] = useState({ username: '', current: '', password: '', password2: '' })
+  const [me, setMe] = useState<string | null>(null)
+  useEffect(() => { api.get<{ username: string | null }>('/auth/status').then(s => setMe(s.username)).catch(() => {}) }, [])
+  const set = (k: keyof typeof v) => (e: { target: { value: string } }) => setV(s => ({ ...s, [k]: e.target.value }))
+  return (
+    <div className="panel">
+      <h4>כניסה למערכת <button className="btn small logout-btn" type="button" onClick={logout}>יציאה</button></h4>
+      <p className="mute" style={{ marginTop: 0, fontSize: 14 }}>{me ? <>מחובר בתור <b>{me}</b>. </> : null}החלפת סיסמה מנתקת את כל שאר המכשירים.</p>
+      <form onSubmit={async e => {
+        e.preventDefault()
+        if (v.password !== v.password2) { fail(new ApiError('שתי הסיסמאות החדשות לא זהות', 400)); return }
+        try {
+          const r = await api.post<{ username: string }>('/auth/change', { current: v.current, password: v.password, username: v.username || undefined })
+          setMe(r.username); setV({ username: '', current: '', password: '', password2: '' }); toast('הסיסמה הוחלפה')
+        } catch (x) { fail(x) }
+      }}>
+        <label className="field"><span>סיסמה נוכחית</span><input type="password" value={v.current} onChange={set('current')} autoComplete="current-password" required /></label>
+        <div className="fields2">
+          <label className="field"><span>סיסמה חדשה</span><input type="password" value={v.password} onChange={set('password')} autoComplete="new-password" required minLength={8} /></label>
+          <label className="field"><span>סיסמה חדשה שוב</span><input type="password" value={v.password2} onChange={set('password2')} autoComplete="new-password" required minLength={8} /></label>
+        </div>
+        <label className="field"><span>שם משתמש חדש (רשות)</span><input value={v.username} onChange={set('username')} placeholder={me ?? ''} autoComplete="username" /></label>
+        <button className="btn small primary" type="submit">החלפת סיסמה</button>
+      </form>
+    </div>
+  )
+}
+
 export function SettingsPage() {
   const { toast, fail } = useStore()
   const { data, setData } = useData<Settings>('/settings')
@@ -241,6 +273,7 @@ export function SettingsPage() {
         <DemoPanel />
         <ProductsPanel />
         <ListsPanel />
+        <LoginPanel />
       </div>
     </>
   )
