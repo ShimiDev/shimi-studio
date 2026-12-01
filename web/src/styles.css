@@ -779,3 +779,20 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .card.lifted > :not(.ava) { opacity: .25; transition: opacity .3s }
 .door.in-card { border-width: 2px; border-radius: 8px 8px 0 0 }
 .door.in-card span { display: none }
+
+/* חדר הבקרה: בחירת פריט ושעות לפי פריט */
+.desk-item { margin-top: 4px }
+.room-items { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 13px }
+.room-items-h { display: flex; justify-content: space-between; color: var(--mute); font-size: 12px; margin-bottom: 4px }
+.room-item { display: flex; align-items: baseline; gap: 10px; padding: 4px 6px; border-radius: var(--r-sm) }
+.room-item .grow { flex: 1; min-width: 0 }
+.room-item .num { min-width: 40px; text-align: end }
+.room-item-cols { display: flex; gap: 10px }
+.room-item-cols span { min-width: 40px; text-align: end }
+.room-items-h { padding: 0 6px }
+.room-item.cur { background: color-mix(in srgb, var(--gold) 14%, transparent); border-inline-start: 2px solid var(--gold) }
+.room-item { border-inline-start: 2px solid transparent }
+.room-item.done .grow { color: var(--mute) }
+.ok-txt { color: var(--ok) }
+.cell-pick { background: transparent; border: 1px solid transparent; color: var(--fg); border-radius: var(--r-sm); padding: 2px 4px; max-width: 160px; font: inherit; font-size: 13px; cursor: pointer }
+.cell-pick:hover, .cell-pick:focus { border-color: var(--line2); background: var(--panel2) }

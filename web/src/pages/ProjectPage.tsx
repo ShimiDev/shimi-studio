@@ -150,11 +150,15 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {d.sessions.length > 0 && <section className="panel">
         <h4>כל הסשנים</h4>
         <div className="scroll-x"><table className="list pj-table">
-          <thead><tr><th>תאריך</th><th>סוג</th><th>כותרת</th><th>שעות</th><th>משך</th><th>מצב</th><th className="no-print" /></tr></thead>
+          <thead><tr><th>תאריך</th><th>סוג</th><th>כותרת</th><th>פריט</th><th>שעות</th><th>משך</th><th>מצב</th><th className="no-print" /></tr></thead>
           <tbody>{d.sessions.map(s => <tr key={s.id}>
             <td className="nowrap">{date(s.started_at)}</td>
             <td><span className="kind-dot" style={{ background: workKind(s.kind).color }} />{workKind(s.kind).label}{s.source === 'manual' ? ' · ידני' : ''}</td>
             <td><SessionTitle value={s.title} onSave={async title => { try { await api.patch(`/time/${s.id}`, { title: title || null }); S.bump() } catch (e) { S.fail(e) } }} /></td>
+            <td>{d.tracks.length ? <select className="cell-pick" aria-label="פריט של הסשן" value={s.track_id ?? ''}
+                onChange={async e => { try { await api.patch(`/time/${s.id}`, { track_id: e.target.value || null }); S.bump() } catch (er) { S.fail(er) } }}>
+                <option value="">—</option>{d.tracks.map(x => <option key={x.id} value={x.id}>{x.title}</option>)}
+              </select> : <span className="mute">—</span>}</td>
             <td className="nowrap num">{time(s.started_at)}–{s.ended_at ? time(s.ended_at) : 'עכשיו'}</td>
             <td className="num">{s.seconds != null ? hh(s.seconds) : 'רץ'}</td>
             <td>{!s.ended_at ? <span className="pill">רץ</span> : !hourly ? <span className="mute">במחיר הפרויקט</span> : s.charge_id ? <span className="pill ok">חויב</span> : <span className="pill gold">לא חויב</span>}</td>

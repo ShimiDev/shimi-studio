@@ -10,8 +10,9 @@ import { entrySeconds, israelDayRange } from '../../shared/time'
 const KINDS = ['recording', 'mix', 'master', 'edit', 'production'] as const
 
 const RUNNING_SQL = `
-SELECT t.*, c.name AS client_name, c.color_a, c.color_b, c.is_group, p.title AS project_title
+SELECT t.*, c.name AS client_name, c.color_a, c.color_b, c.is_group, p.title AS project_title, tr.title AS track_title
 FROM time_entries t LEFT JOIN clients c ON c.id = t.client_id LEFT JOIN projects p ON p.id = t.project_id
+LEFT JOIN tracks tr ON tr.id = t.track_id
 WHERE t.ended_at IS NULL LIMIT 1`
 
 // סוגר השהיה פתוחה וסוגר את השעון. ?1 = עכשיו
@@ -33,6 +34,13 @@ export async function defaultProject(db: D1Database, clientId: string | null): P
 async function checkProject(db: D1Database, projectId: string | null, clientId: string | null) {
   if (!projectId) return
   must(await first(db, `SELECT id FROM projects WHERE id = ? AND client_id IS ?`, projectId, clientId), 'הפרויקט לא שייך ללקוח הזה')
+}
+
+/** פריט חייב להיות מאותו פרויקט של הסשן */
+async function checkTrack(db: D1Database, trackId: string | null, projectId: string | null) {
+  if (!trackId) return
+  if (!projectId) fail(400, 'כדי לבחור פריט צריך פרויקט')
+  must(await first(db, `SELECT id FROM tracks WHERE id = ? AND project_id = ?`, trackId, projectId), 'הפריט לא שייך לפרויקט הזה')
 }
 
 export const clock = new Hono<AppEnv>()
@@ -105,7 +113,9 @@ clock.post('/start', async c => {
   // כותרת: מה שנכתב, אחרת כותרת התור של עכשיו (אם הוא באותו פרויקט)
   const sameAppt = appt && appt.project_id === project_id
   const title = str(b, 'title', { max: 160 }) ?? (sameAppt ? appt.title : null)
-  const track_id = sameAppt ? appt.track_id : null
+  // פריט: מה שנבחר בחדר הבקרה, אחרת הפריט של התור של עכשיו
+  const track_id = 'track_id' in b ? str(b, 'track_id') : sameAppt ? appt.track_id : null
+  await checkTrack(c.env.DB, track_id, project_id)
 
   const now = nowIso()
   const prev = await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE ended_at IS NULL`)
@@ -186,11 +196,15 @@ time.post('/', async c => {
 time.patch('/:id', async c => {
   const e = must(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, c.req.param('id')))
   const b = await body(c.req.raw)
-  const keys = ['project_id', 'kind', 'started_at', 'minutes', 'notes', 'title'].filter(k => k in b)
+  const keys = ['project_id', 'kind', 'started_at', 'minutes', 'notes', 'title', 'track_id'].filter(k => k in b)
   if (!keys.length) fail(400, 'אין מה לעדכן')
-  // כותרת היא רק תיאור: אפשר לשנות גם בשעון שרץ וגם בשעות שכבר חויבו
-  if (keys.length === 1 && keys[0] === 'title') {
-    await run(c.env.DB, `UPDATE time_entries SET title = ? WHERE id = ?`, str(b, 'title', { max: 160 }), e.id)
+  // כותרת ופריט הם רק תיוג: אפשר לשנות גם בשעון שרץ וגם בשעות שכבר חויבו
+  if (keys.every(k => k === 'title' || k === 'track_id')) {
+    if ('title' in b) await run(c.env.DB, `UPDATE time_entries SET title = ? WHERE id = ?`, str(b, 'title', { max: 160 }), e.id)
+    if ('track_id' in b) {
+      const tid = str(b, 'track_id'); await checkTrack(c.env.DB, tid, e.project_id)
+      await run(c.env.DB, `UPDATE time_entries SET track_id = ? WHERE id = ?`, tid, e.id)
+    }
     return c.json(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, e.id))
   }
   if (e.charge_id) fail(409, 'השעות האלה כבר חויבו. כדי לשנות אותן, מחקו קודם את החיוב')
@@ -206,8 +220,11 @@ time.patch('/:id', async c => {
     paused = 0 // המשך שהוזן הוא נטו
   }
   if ('title' in b) await run(c.env.DB, `UPDATE time_entries SET title = ? WHERE id = ?`, str(b, 'title', { max: 160 }), e.id)
-  await run(c.env.DB, `UPDATE time_entries SET project_id = ?, kind = ?, started_at = ?, ended_at = ?, paused_seconds = ?, notes = ? WHERE id = ?`,
-    project_id, 'kind' in b ? oneOf(b, 'kind', KINDS) : e.kind, started, ended, paused,
+  // פריט: מה שנשלח, ואם הפרויקט השתנה, פריט מהפרויקט הקודם יורד
+  const track_id = 'track_id' in b ? str(b, 'track_id') : project_id === e.project_id ? (e.track_id ?? null) : null
+  await checkTrack(c.env.DB, track_id, project_id)
+  await run(c.env.DB, `UPDATE time_entries SET project_id = ?, track_id = ?, kind = ?, started_at = ?, ended_at = ?, paused_seconds = ?, notes = ? WHERE id = ?`,
+    project_id, track_id, 'kind' in b ? oneOf(b, 'kind', KINDS) : e.kind, started, ended, paused,
     'notes' in b ? str(b, 'notes', { max: 1000 }) : e.notes, e.id)
   return c.json(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, e.id))
 })
