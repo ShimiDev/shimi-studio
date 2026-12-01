@@ -244,3 +244,10 @@ contacts.delete('/:id', async c => {
   ].map(s => db.prepare(s).bind(id)))
   return c.json({ ok: true })
 })
+
+/** הפריטים של פרויקט, עם השעות של כל אחד (לבחירת פריט בחדר הבקרה) */
+tracks.get('/', async c => {
+  const pid = c.req.query('project_id')
+  if (!pid) fail(400, 'חסר פרויקט')
+  return c.json(await projectTracks(c.env.DB, pid))
+})

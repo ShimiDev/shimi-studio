@@ -17,7 +17,7 @@ import { SessionTitle } from '../components/SessionTitle'
 import { PaymentForm, ChargeForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm, clientItems } from '../components/Forms'
 import {
   CLIENT_KINDS, workKind,
-  type ClientSummary, type WorkKind, type Dashboard, type Note, type Project, type TimeEntry, type Charge, type Payment, type Appointment, type Client,
+  type ClientSummary, type WorkKind, type Dashboard, type Track, type Note, type Project, type TimeEntry, type Charge, type Payment, type Appointment, type Client,
 } from '../../../shared/types'
 
 interface Detail {
@@ -48,6 +48,14 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   const [pickedProject, setPickedProject] = useState<string>('')
   const projectId = activeProjects.some(p => p.id === pickedProject) ? pickedProject : activeProjects[0]?.id ?? ''
   const c = detail.data?.client.id === clientId ? detail.data?.client : undefined
+  // פריט בפרויקט (שיר, פרק): בוחרים לפני ההקלטה או תוך כדי, וכך השעות נרשמות גם לפי פריט
+  const live = !!clock && clock.client_id === (clientId ?? null) && !!clientId
+  const itemsProject = live ? clock!.project_id : projectId || null
+  const items = useData<Track[]>(clientId && itemsProject ? `/tracks?project_id=${itemsProject}` : null)
+  const itemList = items.data ?? []
+  const [pendingTrack, setPendingTrack] = useState('')
+  const trackId = live ? clock!.track_id ?? '' : itemList.some(t => t.id === pendingTrack) ? pendingTrack : ''
+  const pickTrack = (id: string) => { if (live) S.setClockTrack(id || null); else setPendingTrack(id) }
   const [dialog, setDialog] = useState<Dialog>(null)
   const [noteEl, setNoteEl] = useState<HTMLElement | null>(null)
 
@@ -95,7 +103,7 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   // כותרת לסשן הבא, לפני שלוחצים REC או שעון עבודה. בלי כותרת: השרת לוקח את כותרת התור של עכשיו
   const [pendingTitle, setPendingTitle] = useState('')
   const start = (kind: WorkKind, opts: { present?: boolean; projectId?: string | null }) => {
-    S.startClock(kind, clientId ?? null, { ...opts, title: pendingTitle || null }); setPendingTitle('')
+    S.startClock(kind, clientId ?? null, { ...opts, title: pendingTitle || null, ...(clientId && opts.projectId ? { trackId: trackId || null } : {}) }); setPendingTitle('')
   }
   const rec = () => isRec ? S.stopClock() : start('recording', { present: !!clientId, projectId: clientId ? projectId || null : null })
   // עריכה / מיקס: לחיצה מתחילה שעון עבודה (בלי שהלקוח בחדר), לחיצה נוספת עוצרת
@@ -112,10 +120,12 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   // מה כתוב על השולחן
   let deskTitle = name ?? 'אין לקוח בחדר'
   const pTitle = activeProjects.find(p => p.id === projectId)?.title
-  let deskSub = clientId ? `${pTitle ?? ''}${pTitle ? ' · ' : ''}מוכן להקלטה` : 'בחרו לקוח, או לחצו REC לסשן פרטי'
+  const where = (a?: string | null, b?: string | null) => [a, b].filter(Boolean).join(' · ')
+  const tTitle = itemList.find(t => t.id === trackId)?.title
+  let deskSub = clientId ? `${where(pTitle, tTitle)}${pTitle ? ' · ' : ''}מוכן להקלטה` : 'בחרו לקוח, או לחצו REC לסשן פרטי'
   let deskTime = 0
-  if (isRec) { deskTitle = isSolo ? 'סשן פרטי' : (clock!.client_name ?? ''); deskSub = `${clock!.project_title ? clock!.project_title + ' · ' : ''}${clock!.paused_at ? 'מושהה' : 'מקליטים'}`; deskTime = seconds }
-  else if (working) { deskTitle = `${workKind(clock!.kind).label} · ${name}`; deskSub = `${clock!.project_title ? clock!.project_title + ' · ' : ''}${clock!.paused_at ? 'מושהה' : 'שעון עבודה רץ · הלקוח לא בחדר'}`; deskTime = seconds }
+  if (isRec) { deskTitle = isSolo ? 'סשן פרטי' : (clock!.client_name ?? ''); deskSub = `${where(clock!.project_title, clock!.track_title)}${clock!.project_title ? ' · ' : ''}${clock!.paused_at ? 'מושהה' : 'מקליטים'}`; deskTime = seconds }
+  else if (working) { deskTitle = `${workKind(clock!.kind).label} · ${name}`; deskSub = `${where(clock!.project_title, clock!.track_title)}${clock!.project_title ? ' · ' : ''}${clock!.paused_at ? 'מושהה' : 'שעון עבודה רץ · הלקוח לא בחדר'}`; deskTime = seconds }
   else if (otherWork) { deskSub = `רץ שעון ${workKind(clock!.kind).label} ל${clock!.client_name}` }
 
   const wlabel = isRec && !isSolo ? 'חדר ההקלטה' : working ? `חדר ההקלטה · ${workKind(clock!.kind).label} · ${name}` : name ? `חדר ההקלטה · ${name}` : 'חדר ההקלטה'
@@ -126,7 +136,7 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
       <div className="croom">
         <div className="col">
           {hidden ? <div className="hidden-panel" /> : c ? (
-            <ClientPanel d={detail.data!} onAction={a => a === 'sheet' ? S.go({ page: 'client', clientId: clientId! }) : setDialog(a)} />
+            <ClientPanel d={detail.data!} items={itemList} itemsOf={activeProjects.find(p => p.id === itemsProject)?.title ?? null} currentItem={trackId} onAction={a => a === 'sheet' ? S.go({ page: 'client', clientId: clientId! }) : setDialog(a)} />
           ) : (
             <div className="panel">
               <h4>בחדר עכשיו</h4>
@@ -178,6 +188,12 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
               {!isRec && !working && activeProjects.length > 1 && (
                 <select className="cp-proj-pick desk-proj" aria-label="לאיזה פרויקט נכנס הסשן" value={projectId} onChange={e => setPickedProject(e.target.value)}>
                   {activeProjects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+                </select>
+              )}
+              {clientId && itemsProject && itemList.length > 0 && (
+                <select className="cp-proj-pick desk-proj desk-item" aria-label="לאיזה פריט נכנס הסשן" value={trackId} onChange={e => pickTrack(e.target.value)}>
+                  <option value="">בלי פריט מסוים</option>
+                  {itemList.map((t, i) => <option key={t.id} value={t.id}>{i + 1}. {t.title}{!privacy && t.rec_seconds + t.edit_seconds ? ` · ${hours(t.rec_seconds + t.edit_seconds)}` : ''}</option>)}
                 </select>
               )}</div>
             <div className="rectime">{fmtClock(deskTime)}</div>
@@ -256,7 +272,10 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   )
 }
 
-function ClientPanel({ d, onAction }: { d: Detail; onAction(a: Dialog): void }) {
+/** 5400 → 1:30 */
+const hm = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}`
+
+function ClientPanel({ d, items, itemsOf, currentItem, onAction }: { d: Detail; items: Track[]; itemsOf: string | null; currentItem: string; onAction(a: Dialog): void }) {
   const c = d.client
   const img = avatar(c)
   const active = d.projects.filter(p => p.status === 'active')
@@ -285,6 +304,21 @@ function ClientPanel({ d, onAction }: { d: Detail; onAction(a: Dialog): void }) 
           </div>
         )
       })}
+      {items.length > 0 && (
+        <div className="room-items">
+          <div className="room-items-h"><span title={itemsOf ?? undefined}>שעות לפי פריט</span><span className="room-item-cols"><span>הקלטה</span><span>עריכה</span><span>סה״כ</span></span></div>
+          {items.map((t, i) => {
+            const done = t.tasks.length > 0 && t.tasks.every(k => k.done_at)
+            return (
+              <div key={t.id} className={`room-item${t.id === currentItem ? ' cur' : ''}${done ? ' done' : ''}`}>
+                <span className="grow">{i + 1}. {t.title}{done && <small className="ok-txt"> · הושלם</small>}</span>
+                <span className="num mute">{hm(t.rec_seconds)}</span><span className="num mute">{hm(t.edit_seconds)}</span>
+                <b className="num">{hm(t.rec_seconds + t.edit_seconds)}</b>
+              </div>
+            )
+          })}
+        </div>
+      )}
       <div className="acts">
         <button className="btn small" type="button" onClick={() => onAction('pay')}>רישום תשלום</button>
         <button className="btn small" type="button" onClick={() => onAction('charge')}>חיוב</button>

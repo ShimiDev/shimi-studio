@@ -31,7 +31,7 @@ interface Store {
   toast(msg: string, err?: boolean, action?: { label: string; run(): void }): void
   clock: RunningClock | null
   seconds: number
-  startClock(kind: WorkKind, clientId: string | null, opts?: { present?: boolean; projectId?: string | null; title?: string | null }): Promise<void>
+  startClock(kind: WorkKind, clientId: string | null, opts?: { present?: boolean; projectId?: string | null; title?: string | null; trackId?: string | null }): Promise<void>
   pauseClock(): Promise<void>
   resumeClock(): Promise<void>
   stopClock(): Promise<void>
@@ -46,6 +46,8 @@ interface Store {
   bump(): void
   /** כותרת לסשן שרץ עכשיו */
   setClockTitle(title: string): Promise<void>
+  /** לאיזה פריט נכנס הסשן שרץ */
+  setClockTrack(trackId: string | null): Promise<void>
   fail(e: unknown): void
 }
 
@@ -102,6 +104,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try {
       const r = await api.post<{ running: RunningClock; stopped: (TimeEntry & { seconds: number }) | null }>('/clock/start', {
         kind, client_id: clientId, project_id: opts.projectId ?? null, is_client_present: !!opts.present, title: opts.title || null,
+        ...(opts.trackId !== undefined ? { track_id: opts.trackId } : {}),
       })
       setClock(r.running); setNow(Date.now()); setRevealedState(false)
       if (r.stopped && r.stopped.kind !== 'recording') announceStop(r.stopped, prevName)
@@ -148,6 +151,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     } catch (e) { fail(e) }
   }, [clock, fail, bump])
 
+  const setClockTrack: Store['setClockTrack'] = useCallback(async trackId => {
+    if (!clock) return
+    try {
+      await api.patch(`/time/${clock.id}`, { track_id: trackId })
+      setClock(await api.get<RunningClock>('/clock'))
+      bump()
+    } catch (e) { fail(e) }
+  }, [clock, fail, bump])
+
   useEffect(() => {
     if (privacy && route.page !== 'control') go({ page: 'control', clientId: clock?.client_id ?? undefined })
   }, [privacy, route.page, go, clock])
@@ -190,9 +202,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const doneReturning = useCallback(() => setReturning(null), [])
 
   const value = useMemo<Store>(() => ({
-    inRoom, takeFreshEntry, endSession, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, pauseClock, resumeClock, stopClock,
+    inRoom, takeFreshEntry, endSession, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock,
     privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail,
-  }), [inRoom, takeFreshEntry, endSession, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, pauseClock, resumeClock, stopClock, privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail])
+  }), [inRoom, takeFreshEntry, endSession, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock, privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail])
 
   return (
     <Ctx.Provider value={value}>
