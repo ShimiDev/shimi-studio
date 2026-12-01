@@ -57,7 +57,7 @@ export function avatar(c: AvaClient): string {
       grp.add(ch)
     })
   } else {
-    const ch = members[0]; ch.rotation.y = -.32; ch.position.y = -.05; idlePose(ch, 0, false)
+    const ch = members[0]; ch.rotation.y = -.2; ch.position.y = -.05; idlePose(ch, 0, false)
     ch.userData.arms[1].rotation.x = -1.9; ch.userData.arms[1].rotation.z = .4 // מנופף
     grp.add(ch)
   }

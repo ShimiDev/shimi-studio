@@ -144,7 +144,7 @@ export function makeChar(c1: string, c2: string, opts: { phones?: boolean; look?
 export function applyLogo(ch: Char, tex: THREE.Texture) {
   const u = ch.userData
   if (u.logo) { u.trunk.remove(u.logo); (u.logo.material as THREE.Material).dispose(); u.logo.geometry.dispose() }
-  const y0 = .55, y1 = .79, arc = 1.25
+  const y0 = .515, y1 = .835, arc = 2.1
   const geo = new THREE.CylinderGeometry(torsoR(y1) + .004, torsoR(y0) + .004, y1 - y0, 20, 1, true, -arc / 2, arc)
   const mat = new THREE.MeshPhysicalMaterial({ map: tex, transparent: true, roughness: .5, clearcoat: .3, polygonOffset: true, polygonOffsetFactor: -2 })
   const m = new THREE.Mesh(geo, mat); m.position.y = (y0 + y1) / 2; m.renderOrder = 1
