@@ -308,7 +308,7 @@ export interface DocLine { id: string; document_id: string; description: string;
 
 /** סוגי מסמכים בסאמיט */
 export const DOC_TYPES: Record<number, string> = {
-  0: 'חשבונית מס', 1: 'חשבונית מס קבלה', 2: 'קבלה', 3: 'חשבון עסקה', 5: 'חשבונית זיכוי', 6: 'זיכוי חשבונית מס קבלה',
+  0: 'חשבונית מס', 1: 'קבלה', 2: 'קבלה', 3: 'חשבון עסקה', 5: 'חשבונית זיכוי', 6: 'קבלת זיכוי',
   7: 'קבלת זיכוי', 12: 'הצעת מחיר', 13: 'דרישת תשלום',
 }
 export type DocIssueType = 'quote' | 'payment_request' | 'receipt'
