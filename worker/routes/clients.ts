@@ -286,3 +286,105 @@ projects.patch('/:id', async c => {
   if (sets.length) await run(c.env.DB, `UPDATE projects SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
   return c.json(await first<Project>(c.env.DB, `SELECT * FROM projects WHERE id = ?`, id))
 })
+
+// ---------- מחיקה ----------
+// מחיקה של לקוח או פרויקט היא פעולה כבדה: קודם מראים מה יימחק (impact), ורק אז מוחקים.
+// מסמכים מסאמיט לא נמחקים לעולם, הם נשארים בסאמיט ומסומנים כ"לא משויכים".
+
+const n = async (db: D1Database, sql: string, ...p: unknown[]) => (await first<{ n: number }>(db, sql, ...p))?.n ?? 0
+
+clients.get('/:id/impact', async c => {
+  const id = c.req.param('id'); const db = c.env.DB
+  must(await first(db, `SELECT id FROM clients WHERE id = ?`, id), 'הלקוח לא נמצא')
+  return c.json({
+    projects: await n(db, `SELECT COUNT(*) AS n FROM projects WHERE client_id = ?`, id),
+    sessions: await n(db, `SELECT COUNT(*) AS n FROM time_entries WHERE client_id = ?`, id),
+    charges: await n(db, `SELECT COUNT(*) AS n FROM charges WHERE client_id = ?`, id),
+    payments: await n(db, `SELECT COUNT(*) AS n FROM payments WHERE client_id = ?`, id),
+    appointments: await n(db, `SELECT COUNT(*) AS n FROM appointments WHERE client_id = ?`, id),
+    notes: await n(db, `SELECT COUNT(*) AS n FROM notes WHERE client_id = ?`, id),
+    documents: await n(db, `SELECT COUNT(*) AS n FROM documents WHERE client_id = ?`, id),
+    running: await n(db, `SELECT COUNT(*) AS n FROM time_entries WHERE client_id = ? AND ended_at IS NULL`, id),
+  })
+})
+
+clients.delete('/:id', async c => {
+  const id = c.req.param('id'); const db = c.env.DB
+  must(await first(db, `SELECT id FROM clients WHERE id = ?`, id), 'הלקוח לא נמצא')
+  if (await n(db, `SELECT COUNT(*) AS n FROM time_entries WHERE client_id = ? AND ended_at IS NULL`, id)) fail(409, 'יש עכשיו סשן פעיל של הלקוח. עצרו אותו קודם')
+  const pj = `(SELECT id FROM projects WHERE client_id = ?1)`
+  const te = `(SELECT id FROM time_entries WHERE client_id = ?1)`
+  await db.batch([
+    // מסמכים וכרטיסי סאמיט נשארים, רק בלי שיוך
+    `UPDATE documents SET client_id = NULL, project_id = NULL WHERE client_id = ?1 OR project_id IN ${pj}`,
+    `UPDATE sumit_customers SET client_id = NULL WHERE client_id = ?1`,
+    `UPDATE expenses SET project_id = NULL WHERE project_id IN ${pj}`,
+    `UPDATE reminders SET time_entry_id = NULL WHERE time_entry_id IN ${te}`,
+    `DELETE FROM notes WHERE client_id = ?1 OR time_entry_id IN ${te}`,
+    `DELETE FROM reminders WHERE client_id = ?1`,
+    `DELETE FROM appointment_contacts WHERE appointment_id IN (SELECT id FROM appointments WHERE client_id = ?1 OR project_id IN ${pj})`,
+    `DELETE FROM appointments WHERE client_id = ?1 OR project_id IN ${pj}`,
+    `DELETE FROM time_entries WHERE client_id = ?1 OR project_id IN ${pj}`,
+    `DELETE FROM payments WHERE client_id = ?1`,
+    `DELETE FROM project_products WHERE project_id IN ${pj}`,
+    `DELETE FROM charges WHERE client_id = ?1`,
+    `DELETE FROM track_tasks WHERE track_id IN (SELECT id FROM tracks WHERE project_id IN ${pj})`,
+    `DELETE FROM track_contacts WHERE track_id IN (SELECT id FROM tracks WHERE project_id IN ${pj})`,
+    `DELETE FROM tracks WHERE project_id IN ${pj}`,
+    `DELETE FROM project_contacts WHERE project_id IN ${pj}`,
+    `DELETE FROM projects WHERE client_id = ?1`,
+    `DELETE FROM client_logos WHERE client_id = ?1`,
+    `DELETE FROM clients WHERE id = ?1`,
+  ].map(sql => db.prepare(sql).bind(id)))
+  return c.json({ ok: true })
+})
+
+projects.get('/:id/impact', async c => {
+  const id = c.req.param('id'); const db = c.env.DB
+  must(await first(db, `SELECT id FROM projects WHERE id = ?`, id), 'הפרויקט לא נמצא')
+  return c.json({
+    sessions: await n(db, `SELECT COUNT(*) AS n FROM time_entries WHERE project_id = ?`, id),
+    charges: await n(db, `SELECT COUNT(*) AS n FROM charges WHERE project_id = ?`, id),
+    payments: await n(db, `SELECT COUNT(*) AS n FROM payments WHERE project_id = ?`, id),
+    appointments: await n(db, `SELECT COUNT(*) AS n FROM appointments WHERE project_id = ? AND status = 'scheduled' AND starts_at >= ?`, id, nowIso()),
+    items: await n(db, `SELECT COUNT(*) AS n FROM tracks WHERE project_id = ?`, id),
+    products: await n(db, `SELECT COUNT(*) AS n FROM project_products WHERE project_id = ?`, id),
+    documents: await n(db, `SELECT COUNT(*) AS n FROM documents WHERE project_id = ?`, id),
+    running: await n(db, `SELECT COUNT(*) AS n FROM time_entries WHERE project_id = ? AND ended_at IS NULL`, id),
+  })
+})
+
+/** ?work=1 מוחק גם את הסשנים, החיובים והתשלומים. בלעדיו הם נשארים אצל הלקוח, בלי פרויקט */
+projects.delete('/:id', async c => {
+  const id = c.req.param('id'); const db = c.env.DB
+  must(await first(db, `SELECT id FROM projects WHERE id = ?`, id), 'הפרויקט לא נמצא')
+  if (await n(db, `SELECT COUNT(*) AS n FROM time_entries WHERE project_id = ? AND ended_at IS NULL`, id)) fail(409, 'יש עכשיו סשן פעיל בפרויקט. עצרו אותו קודם')
+  const work = c.req.query('work') === '1'
+  const te = `(SELECT id FROM time_entries WHERE project_id = ?1)`
+  const sql = [
+    `UPDATE documents SET project_id = NULL WHERE project_id = ?1`,
+    `UPDATE expenses SET project_id = NULL WHERE project_id = ?1`,
+    // תורים נשארים ביומן, בלי פרויקט ובלי פריט
+    `UPDATE appointments SET project_id = NULL, track_id = NULL WHERE project_id = ?1`,
+    `UPDATE time_entries SET track_id = NULL WHERE project_id = ?1`,
+    `DELETE FROM project_products WHERE project_id = ?1`,
+    ...(work ? [
+      `UPDATE reminders SET time_entry_id = NULL WHERE time_entry_id IN ${te}`,
+      `UPDATE notes SET time_entry_id = NULL WHERE time_entry_id IN ${te}`,
+      `DELETE FROM time_entries WHERE project_id = ?1`,
+      `DELETE FROM charges WHERE project_id = ?1`,
+      `DELETE FROM payments WHERE project_id = ?1`,
+    ] : [
+      `UPDATE time_entries SET project_id = NULL WHERE project_id = ?1`,
+      `UPDATE charges SET project_id = NULL WHERE project_id = ?1`,
+      `UPDATE payments SET project_id = NULL WHERE project_id = ?1`,
+    ]),
+    `DELETE FROM track_tasks WHERE track_id IN (SELECT id FROM tracks WHERE project_id = ?1)`,
+    `DELETE FROM track_contacts WHERE track_id IN (SELECT id FROM tracks WHERE project_id = ?1)`,
+    `DELETE FROM tracks WHERE project_id = ?1`,
+    `DELETE FROM project_contacts WHERE project_id = ?1`,
+    `DELETE FROM projects WHERE id = ?1`,
+  ]
+  await db.batch(sql.map(s => db.prepare(s).bind(id)))
+  return c.json({ ok: true })
+})

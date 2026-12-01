@@ -4,7 +4,7 @@ import { useStore, useData } from '../store'
 import { toAgorot, fromAgorot, money } from '../format'
 import { ApiError } from '../api'
 import { SumitPanel } from '../components/SumitPanel'
-import { BILLING_MODES, PRODUCT_UNITS, type Settings, type BillingMode, type Product, type ProductUnit } from '../../../shared/types'
+import { BILLING_MODES, PRODUCT_UNITS, type Settings, type BillingMode, type Product, type ProductUnit, type ClientType, type Contact } from '../../../shared/types'
 
 /** פרטי האולפן שמופיעים בזימונים */
 function StudioPanel({ data, save }: { data: Settings; save(p: Partial<Settings>): Promise<void> }) {
@@ -81,6 +81,10 @@ function ProductsPanel() {
     if (!confirm(`להסיר את "${p.name}" מהמחירון?`)) return
     try { const r = await api.del<{ archived: boolean }>(`/products/${p.id}`); toast(r.archived ? 'הפריט כבר חויב בעבר, אז הוא הוסתר ולא נמחק' : 'הפריט נמחק'); reload() } catch (e) { fail(e) }
   }
+  const purge = async (p: Product) => {
+    if (!confirm(`למחוק את "${p.name}" לצמיתות?\nחיובים קודמים שלו יישארו עם התיאור והסכום, רק בלי קישור למחירון.`)) return
+    try { await api.del(`/products/${p.id}?hard=1`); toast('הפריט נמחק'); reload() } catch (e) { fail(e) }
+  }
   const units = Object.keys(PRODUCT_UNITS) as ProductUnit[]
   const Fields = ({ v, set }: { v: typeof empty; set(f: typeof empty): void }) => <>
     <input value={v.name} onChange={e => set({ ...v, name: e.target.value })} placeholder="שם, למשל: מיקס לשיר" aria-label="שם" />
@@ -112,7 +116,8 @@ function ProductsPanel() {
             <span className="row">
               <button className="btn small ghost" type="button" onClick={() => { setEdit(p.id); setRow({ name: p.name, category: p.category ?? '', unit: p.unit, price: fromAgorot(p.price) }) }}>עריכה</button>
               {p.active ? <button className="btn small ghost" type="button" onClick={() => remove(p)}>הסרה</button>
-                : <button className="btn small ghost" type="button" onClick={() => update(p.id, { active: true })}>החזרה</button>}
+                : <><button className="btn small ghost" type="button" onClick={() => update(p.id, { active: true })}>החזרה</button>
+                  <button className="btn small danger" type="button" onClick={() => purge(p)}>מחיקה</button></>}
             </span>
           </div>
         ))}
@@ -147,6 +152,41 @@ function DemoPanel() {
       {data.loaded
         ? <button className="btn small" type="button" disabled={busy} onClick={() => act(false)}>מחיקת נתוני ההדגמה</button>
         : <button className="btn small primary" type="button" disabled={busy} onClick={() => act(true)}>טעינת נתוני הדגמה</button>}
+    </div>
+  )
+}
+
+/** סוגי לקוח ואנשי קשר: מחיקה של מה שכבר לא צריך */
+function ListsPanel() {
+  const { toast, fail } = useStore()
+  const types = useData<ClientType[]>('/client-types')
+  const people = useData<Contact[]>('/contacts')
+  const rmType = async (t: ClientType) => {
+    if (!confirm(`למחוק את הסוג "${t.label}"? לקוחות מהסוג הזה יישארו, בלי סוג.`)) return
+    try { await api.del(`/client-types/${t.id}`); toast('הסוג נמחק'); types.reload() } catch (e) { fail(e) }
+  }
+  const rmPerson = async (k: Contact) => {
+    const where = k.used ? `\n${k.name} משויך/ת ל-${k.used} פרויקטים ויוסר/תוסר מכולם.` : ''
+    if (!confirm(`למחוק את ${k.name} מאנשי הקשר?${where}`)) return
+    try { await api.del(`/contacts/${k.id}`); toast('איש הקשר נמחק'); people.reload() } catch (e) { fail(e) }
+  }
+  return (
+    <div className="panel span-all">
+      <h4>סוגי לקוח ואנשי קשר</h4>
+      <div className="lists2">
+        <div>
+          <h5>סוגי לקוח</h5>
+          <div className="cp-rows">{types.data?.map(t => <div key={t.id} className="cp-row"><span className="grow">{t.label}</span>{t.used ? <small className="mute">{t.used} לקוחות</small> : null}
+            <button className="btn small ghost" type="button" onClick={() => rmType(t)}>מחיקה</button></div>)}</div>
+        </div>
+        <div>
+          <h5>אנשי קשר</h5>
+          <div className="cp-rows">{people.data?.map(k => <div key={k.id} className="cp-row"><span className="grow">{k.name}{k.role && <small className="mute"> · {k.role}</small>}</span>
+            {k.used ? <small className="mute">{k.used} פרויקטים</small> : null}
+            <button className="btn small ghost" type="button" onClick={() => rmPerson(k)}>מחיקה</button></div>)}
+            {people.data && !people.data.length && <p className="mute">אין אנשי קשר.</p>}</div>
+        </div>
+      </div>
     </div>
   )
 }
@@ -200,6 +240,7 @@ export function SettingsPage() {
         <EmailPanel data={data} save={save} />
         <DemoPanel />
         <ProductsPanel />
+        <ListsPanel />
       </div>
     </>
   )

@@ -231,3 +231,16 @@ projectPeople.delete('/:id/contacts/:cid', async c => {
   await run(c.env.DB, `DELETE FROM project_contacts WHERE project_id = ? AND contact_id = ?`, c.req.param('id'), c.req.param('cid'))
   return c.json({ ok: true })
 })
+
+/** מחיקה של איש קשר: יורד מכל הפריטים, הפרויקטים והתורים שהיה בהם */
+contacts.delete('/:id', async c => {
+  const id = c.req.param('id'); const db = c.env.DB
+  must(await first(db, `SELECT id FROM contacts WHERE id = ?`, id), 'איש הקשר לא נמצא')
+  await db.batch([
+    `DELETE FROM track_contacts WHERE contact_id = ?1`,
+    `DELETE FROM project_contacts WHERE contact_id = ?1`,
+    `DELETE FROM appointment_contacts WHERE contact_id = ?1`,
+    `DELETE FROM contacts WHERE id = ?1`,
+  ].map(s => db.prepare(s).bind(id)))
+  return c.json({ ok: true })
+})

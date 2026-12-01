@@ -142,6 +142,7 @@ charges.delete('/:id', async c => {
   must(await first(c.env.DB, `SELECT id FROM charges WHERE id = ?`, id))
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE time_entries SET charge_id = NULL WHERE charge_id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE project_products SET charge_id = NULL WHERE charge_id = ?`).bind(id),
     c.env.DB.prepare(`DELETE FROM charges WHERE id = ?`).bind(id),
   ])
   return c.json({ ok: true })
