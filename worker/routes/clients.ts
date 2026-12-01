@@ -4,6 +4,8 @@ import { all, first, run, uid, must, nowIso, fail } from '../lib/db'
 import { body, str, oneOf, int, color, bool, num } from '../lib/validate'
 import { israelDayRange } from '../../shared/time'
 import { getSettings } from './settings'
+import { projectTracks, projectContacts } from './tracks'
+import { APPT_LIST_SQL } from './calendar'
 import type { Appointment, Charge, Client, ClientSummary, Payment, Project, ProjectCard, TimeEntry, Note, Reminder } from '../../shared/types'
 
 const KINDS = ['artist', 'band', 'choir', 'podcast', 'other'] as const
@@ -200,7 +202,7 @@ projects.get('/', async c => c.json(await all<Project & { client_name: string }>
 projects.get('/:id', async c => {
   const db = c.env.DB
   const project = must(await first<Project>(db, `SELECT * FROM projects WHERE id = ?`, c.req.param('id')), 'הפרויקט לא נמצא')
-  const [client, settings, sessions, charges, payments, unassigned, notes] = await Promise.all([
+  const [client, settings, sessions, charges, payments, unassigned, notes, trackList, people, appts] = await Promise.all([
     first<Client>(db, `SELECT * FROM clients WHERE id = ?`, project.client_id),
     getSettings(db),
     all<TimeEntry & { seconds: number }>(db,
@@ -214,6 +216,9 @@ projects.get('/:id', async c => {
     all<Note>(db, `SELECT n.* FROM notes n LEFT JOIN time_entries t ON t.id = n.time_entry_id
       WHERE t.project_id = ?1 OR (n.time_entry_id IS NULL AND n.client_id = ?2 AND n.created_at >= ?3) ORDER BY n.created_at`,
       project.id, project.client_id, project.created_at),
+    projectTracks(db, project.id),
+    projectContacts(db, project.id),
+    all<Appointment>(db, `${APPT_LIST_SQL} WHERE a.project_id = ? AND a.status = 'scheduled' AND a.ends_at >= ? ORDER BY a.starts_at LIMIT 30`, project.id, nowIso()),
   ])
   const mode = project.billing_mode ?? settings.billing_mode
   const rate = mode === 'hourly' ? project.unit_price ?? client?.hourly_rate ?? settings.default_rate
@@ -234,7 +239,7 @@ projects.get('/:id', async c => {
   const value = mode === 'hourly' ? Math.round(seconds / 3600 * rate) : mode === 'fixed' ? rate : null
   const open_value = mode === 'hourly' ? Math.round(open_seconds / 3600 * rate) : mode === 'fixed' ? Math.max(0, rate - charged) : null
   return c.json({
-    project, client, mode, rate, sessions, charges, payments, notes,
+    project, client, mode, rate, sessions, charges, payments, notes, tracks: trackList, contacts: people, appointments: appts,
     by_kind: [...byKind.values()].sort((a, b) => b.seconds - a.seconds),
     unassigned: unassigned ?? { n: 0, seconds: 0 },
     running: sessions.some(t => !t.ended_at),
