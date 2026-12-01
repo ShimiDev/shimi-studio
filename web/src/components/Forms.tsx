@@ -4,7 +4,8 @@ import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { Modal, FormShell } from './Modal'
 import { entrySeconds } from '../../../shared/time'
-import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours } from '../format'
+import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours, avaBg } from '../format'
+import { avatar } from '../three/overlay'
 import {
   CLIENT_KINDS, PAY_METHODS, EXPENSE_CATEGORIES, BILLING_MODES, WORK_KINDS,
   PRODUCT_UNITS,
@@ -61,6 +62,59 @@ function useDefaultProject(clientId: string, onFound: (id: string) => void) {
   return det.data != null || !clientId
 }
 
+/** מקטין תמונה בדפדפן ל-256 פיקסלים לכל היותר ומחזיר data URL (WebP, או PNG בדפדפן שלא תומך) */
+async function shrinkLogo(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new ApiError('צריך לבחור קובץ תמונה', 400)
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, bad) => {
+      const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new ApiError('לא הצלחנו לקרוא את התמונה', 400)); i.src = url
+    })
+    const MAX = 256
+    const k = Math.min(1, MAX / Math.max(img.naturalWidth || MAX, img.naturalHeight || MAX))
+    const cv = document.createElement('canvas')
+    cv.width = Math.max(1, Math.round((img.naturalWidth || MAX) * k)); cv.height = Math.max(1, Math.round((img.naturalHeight || MAX) * k))
+    cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+    let out = cv.toDataURL('image/webp', .85)
+    if (!out.startsWith('data:image/webp')) out = cv.toDataURL('image/png')
+    if (out.length > 400_000) out = cv.toDataURL('image/jpeg', .85)
+    return out
+  } finally { URL.revokeObjectURL(url) }
+}
+
+/** בחירת לוגו ללקוח, עם תצוגה של הדמות מעליו. value: undefined = בלי שינוי, null = להסיר, טקסט = לוגו חדש */
+function LogoField({ client, colors, value, onChange }: {
+  client?: Client; colors: { color_a: string; color_b: string; is_group: boolean }; value: string | null | undefined; onChange(v: string | null | undefined): void
+}) {
+  const [err, setErr] = useState<string | null>(null)
+  const hasOld = !!client?.logo_at && value === undefined
+  const shown = value ?? null
+  const ca = colors.color_a || '#8a7cff', cb = colors.color_b || '#ffcf6b'
+  const bg = shown ? `url("${shown}") center / cover no-repeat, linear-gradient(160deg, ${ca}33, ${cb}44)`
+    : client && hasOld ? avaBg({ ...client, color_a: ca, color_b: cb }) : `linear-gradient(160deg, ${ca}33, ${cb}44)`
+  const img = avatar({ color_a: ca, color_b: cb, is_group: colors.is_group ? 1 : 0 })
+  const pick = async (f: File | undefined) => {
+    if (!f) return
+    setErr(null)
+    try { onChange(await shrinkLogo(f)) } catch (e) { setErr(e instanceof ApiError ? e.message : 'לא הצלחנו לקרוא את התמונה') }
+  }
+  return (
+    <div className="field"><span>לוגו (מופיע מאחורי הדמות)</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ width: 64, height: 64, borderRadius: 14, overflow: 'hidden', background: bg, flex: 'none', display: 'grid', placeItems: 'end center' }}>
+          {img && <img src={img} alt="" width={64} height={64} style={{ display: 'block' }} />}
+        </div>
+        <label className="btn small" style={{ cursor: 'pointer' }}>
+          {shown || hasOld ? 'החלפת לוגו' : 'העלאת לוגו'}
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" hidden onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
+        </label>
+        {(shown || hasOld) && <button className="btn small ghost" type="button" onClick={() => onChange(client?.logo_at ? null : undefined)}>הסרה</button>}
+      </div>
+      {err && <span className="form-err" role="alert">{err}</span>}
+    </div>
+  )
+}
+
 // ---------------- לקוח ----------------
 export function ClientForm({ client, onClose, onSaved }: { client?: Client; onClose(): void; onSaved?(c: Client): void }) {
   const { bump, toast } = useStore()
@@ -69,6 +123,7 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
     phone: client?.phone ?? '', email: client?.email ?? '', hourly_rate: fromAgorot(client?.hourly_rate),
     notes: client?.notes ?? '', project_title: '', color_a: client?.color_a ?? '', color_b: client?.color_b ?? '',
   })
+  const [logo, setLogo] = useState<string | null | undefined>(undefined)
   const save = () => f.run(async () => {
     if (!f.v.name.trim()) throw new ApiError('צריך שם', 400)
     const payload = {
@@ -77,7 +132,14 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
       ...(client ? { color_a: f.v.color_a, color_b: f.v.color_b } : { project_title: f.v.project_title || null }),
     }
     const c = client ? await api.patch<Client>(`/clients/${client.id}`, payload) : await api.post<Client>('/clients', payload)
-    bump(); toast(client ? 'נשמר' : `${c.name} נוסף/ה`); onSaved?.(c); onClose()
+    let logoFailed = false
+    if (logo !== undefined) {
+      try {
+        const r = logo ? await api.put<{ logo_at: string }>(`/clients/${c.id}/logo`, { data: logo }) : await api.del<{ logo_at: null }>(`/clients/${c.id}/logo`)
+        c.logo_at = r.logo_at
+      } catch (e) { logoFailed = true; toast(`הפרטים נשמרו, אבל הלוגו לא: ${e instanceof ApiError ? e.message : 'משהו השתבש'}`, true) }
+    }
+    bump(); if (!logoFailed) toast(client ? 'נשמר' : `${c.name} נוסף/ה`); onSaved?.(c); onClose()
   })
   const archive = () => f.run(async () => {
     await api.patch(`/clients/${client!.id}`, { archived: !client!.archived_at })
@@ -99,6 +161,7 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
           <label className="field"><span>מייל</span><input type="email" dir="ltr" value={f.v.email} onChange={f.set('email')} /></label>
         </div>
         <label className="check"><input type="checkbox" checked={f.v.is_group} onChange={f.set('is_group')} />הרכב (שלוש דמויות בחלון)</label>
+        <LogoField client={client} colors={{ color_a: f.v.color_a, color_b: f.v.color_b, is_group: f.v.is_group }} value={logo} onChange={setLogo} />
         {!client && <label className="field"><span>פרויקט ראשון (לא חובה)</span><input value={f.v.project_title} onChange={f.set('project_title')} placeholder="למשל: אלבום בכורה" /></label>}
         {client && (
           <div className="fields2">
@@ -315,9 +378,12 @@ export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?
   const mail = useData<{ configured: boolean }>('/email')
   const s0 = appt ? new Date(appt.starts_at) : (start ?? nextHour())
   const dur = appt ? (Date.parse(appt.ends_at) - Date.parse(appt.starts_at)) / 60000 : start && end ? Math.round((end.getTime() - start.getTime()) / 60000) : 180
-  const f = useForm({ client_id: appt?.client_id ?? clientId ?? '', title: appt?.title ?? '', kind: appt?.kind ?? 'recording', starts: toLocalInput(s0), minutes: String(dur), notes: appt?.notes ?? '', send: true })
+  const f = useForm({ client_id: appt?.client_id ?? clientId ?? '', project_id: appt?.project_id ?? '', title: appt?.title ?? '', kind: appt?.kind ?? 'recording', starts: toLocalInput(s0), minutes: String(dur), notes: appt?.notes ?? '', send: true })
   const clients = useData<ClientSummary[]>('/clients')
   const client = clients.data?.find(c => c.id === f.v.client_id)
+  // תור חדש: ברירת המחדל היא הפרויקט הפעיל של הלקוח. בעריכה נשאר מה שנשמר
+  const [picked, setPicked] = useState(!!appt)
+  useDefaultProject(f.v.client_id, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) })
   // לקוח שהתחלף בתור מקבל זימון חדש לכתובת שלו, לא לכתובת של הלקוח הקודם
   const sameClient = !appt || f.v.client_id === (appt.client_id ?? '')
   const email = (sameClient ? appt?.invite_email : null) ?? client?.email ?? null
@@ -331,16 +397,16 @@ export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?
   const save = () => f.run(async () => {
     const starts = fromLocalInput(f.v.starts), mins = Number(f.v.minutes)
     if (!(mins > 0)) throw new ApiError('משך לא תקין', 400)
-    const body = { client_id: f.v.client_id || null, title: f.v.title || null, kind: f.v.kind, starts_at: starts, ends_at: new Date(Date.parse(starts) + mins * 60000).toISOString(), notes: f.v.notes || null }
+    const body = { client_id: f.v.client_id || null, project_id: (f.v.client_id && f.v.project_id) || null, title: f.v.title || null, kind: f.v.kind, starts_at: starts, ends_at: new Date(Date.parse(starts) + mins * 60000).toISOString(), notes: f.v.notes || null }
     if (appt) {
       await api.patch(`/appointments/${appt.id}`, body)
       const moved = body.starts_at !== new Date(appt.starts_at).toISOString() || body.ends_at !== new Date(appt.ends_at).toISOString()
       const to = invited && moved && f.v.send && canMail ? await send(appt.id, 'update') : null
       if (!mailFailed) toast(to ? `התור עודכן ונשלח עדכון ל-${to}` : 'התור עודכן')
     } else {
-      const r = await api.post<{ id: string; overlap: boolean }>('/appointments', body)
+      const r = await api.post<{ id: string }>('/appointments', body)
       const to = f.v.send && canMail ? await send(r.id, 'invite') : null
-      if (!mailFailed) toast([r.overlap ? 'התור נקבע. שימו לב: יש חפיפה עם תור אחר' : 'התור נקבע', to ? `זימון נשלח ל-${to}` : ''].filter(Boolean).join('. '))
+      if (!mailFailed) toast(['התור נקבע', to ? `זימון נשלח ל-${to}` : ''].filter(Boolean).join('. '))
     }
     bump(); onClose()
   })
@@ -349,6 +415,15 @@ export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?
     const to = invited && f.v.send && canMail ? await send(appt!.id, 'cancel') : null
     if (!mailFailed) toast(to ? `התור בוטל והודעה נשלחה ל-${to}` : 'התור בוטל'); bump(); onClose()
   })
+  const remove = () => {
+    if (!confirm('למחוק את התור לגמרי? אי אפשר לשחזר אותו.')) return
+    f.run(async () => {
+      // אם ללקוח נשלח זימון, קודם מודיעים לו שהתור בוטל (כדי שלא יישאר אצלו ביומן)
+      const to = invited && appt!.status === 'scheduled' && f.v.send && canMail ? await send(appt!.id, 'cancel') : null
+      await api.del(`/appointments/${appt!.id}`)
+      if (!mailFailed) toast(to ? `התור נמחק והודעת ביטול נשלחה ל-${to}` : 'התור נמחק'); bump(); onClose()
+    })
+  }
   const restore = () => f.run(async () => {
     await api.patch(`/appointments/${appt!.id}`, { status: 'scheduled' })
     toast('התור הוחזר'); bump(); onClose()
@@ -360,9 +435,13 @@ export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?
   return (
     <Modal title={appt ? 'עריכת תור' : 'תור חדש'} onClose={onClose}>
       <FormShell onSubmit={save} busy={f.busy} error={f.error} onCancel={onClose}
-        extra={appt && (appt.status === 'scheduled' ? <button className="btn small danger" type="button" onClick={cancel}>ביטול התור</button>
-          : appt.status === 'cancelled' ? <button className="btn small" type="button" onClick={restore}>החזרת התור</button> : null)}>
-        <ClientSelect value={f.v.client_id} onChange={v => f.setV(s => ({ ...s, client_id: v }))} allowNone="בלי לקוח (תור אישי)" />
+        extra={appt && <>
+          {appt.status === 'scheduled' ? <button className="btn small danger" type="button" onClick={cancel}>ביטול התור</button>
+            : appt.status === 'cancelled' ? <button className="btn small" type="button" onClick={restore}>החזרת התור</button> : null}
+          <button className="btn small danger" type="button" disabled={f.busy} onClick={remove}>מחיקה</button>
+        </>}>
+        <ClientSelect value={f.v.client_id} onChange={v => { setPicked(false); f.setV(s => ({ ...s, client_id: v, project_id: '' })) }} allowNone="בלי לקוח (תור אישי)" />
+        <ProjectSelect clientId={f.v.client_id} value={f.v.project_id} onChange={v => { setPicked(true); f.setV(s => ({ ...s, project_id: v })) }} />
         <div className="fields2">
           <label className="field"><span>מתי</span><input type="datetime-local" value={f.v.starts} onChange={f.set('starts')} /></label>
           <label className="field"><span>משך (דקות)</span>

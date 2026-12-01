@@ -19,6 +19,7 @@ export interface Client {
   notes: string | null
   created_at: string
   archived_at: string | null
+  logo_at: string | null   // מתי הועלה הלוגו. ריק = אין לוגו
 }
 
 /** לקוח ברשימה, עם נתונים מחושבים */
@@ -29,6 +30,8 @@ export interface ClientSummary extends Client {
   next_appt: string | null
   today: 0 | 1             // יש תור היום
   project_title: string | null
+  active_projects: number  // כמה פרויקטים פעילים
+  project_titles: string | null // כל שמות הפרויקטים, לחיפוש
 }
 
 export interface Project {
@@ -80,6 +83,7 @@ export interface Appointment {
   client_name?: string | null
   color_a?: string | null
   client_email?: string | null
+  project_title?: string | null
   invite_sent_at?: string | null
   invite_email?: string | null
   reminder_sent_at?: string | null

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react'
 import { api } from '../api'
 import { useStore, useData } from '../store'
 import { avatar } from '../three/overlay'
-import { money, hours, time, date, when, spoken } from '../format'
+import { money, hours, time, date, when, spoken, avaBg, activeProjects } from '../format'
 import { WorkMenu, ActionMenu } from '../components/WorkMenu'
 import { QuickNote } from '../components/QuickNote'
 import { PaymentForm, ChargeForm, ChargeEditForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm } from '../components/Forms'
@@ -103,10 +103,10 @@ export function ClientPage({ clientId }: { clientId: string }) {
       <header className="cp-head panel">
         {S.inRoom === c.id
           ? <div className="cp-ava ava-empty" style={{ background: `linear-gradient(160deg, ${c.color_a}22, ${c.color_b}22)` }}><span className="ava-out">בחדר</span></div>
-          : img && <img className="cp-ava" src={img} alt="" style={{ background: `linear-gradient(160deg, ${c.color_a}33, ${c.color_b}44)` }} />}
+          : img && <img className="cp-ava" src={img} alt="" style={{ background: avaBg(c) }} />}
         <div className="cp-id">
           <h1>{c.name}{c.archived_at && <span className="pill" style={{ marginInlineStart: 8 }}>בארכיון</span>}</h1>
-          <div className="mute">{[CLIENT_KINDS[c.kind], c.project_title].filter(Boolean).join(' · ')}</div>
+          <div className="mute">{[CLIENT_KINDS[c.kind], activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
           <div className="cp-contact">
             {c.phone && <a className="icon-btn" href={`tel:${c.phone}`} aria-label={`חיוג ל-${c.phone}`} title={c.phone}>{Ico.phone}</a>}
             {c.phone && <a className="icon-btn" href={waLink(c.phone)} target="_blank" rel="noopener noreferrer" aria-label="וואטסאפ" title="וואטסאפ">{Ico.wa}</a>}
@@ -188,7 +188,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
             const past = a.starts_at < now
             return <button key={a.id} type="button" className={`cp-row ${past || a.status === 'cancelled' ? 'dim' : ''}`} onClick={() => setAppt(a)}>
               <span className="nowrap">{date(a.starts_at)} <span className="num mute">{time(a.starts_at)}</span></span>
-              <span className="grow">{a.title ?? workKind(a.kind as never)?.label}</span>
+              <span className="grow">{[a.title ?? workKind(a.kind as never)?.label, a.project_title].filter(Boolean).join(' · ')}</span>
               {a.status === 'cancelled' ? <span className="pill">בוטל</span> : !past ? <span className="pill gold">{a.invite_sent_at ? 'זומן' : STATUS.scheduled}</span> : null}
             </button>
           })}

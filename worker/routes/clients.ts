@@ -39,7 +39,9 @@ SELECT c.*,
   EXISTS(SELECT 1 FROM appointments WHERE client_id = c.id AND status != 'cancelled'
      AND starts_at >= ?2 AND starts_at < ?3)                                           AS today,
   (SELECT title FROM projects WHERE client_id = c.id AND status = 'active'
-     ORDER BY created_at DESC LIMIT 1)                                                 AS project_title
+     ORDER BY created_at DESC LIMIT 1)                                                 AS project_title,
+  (SELECT COUNT(*) FROM projects WHERE client_id = c.id AND status = 'active')         AS active_projects,
+  (SELECT group_concat(title, ' ') FROM projects WHERE client_id = c.id)               AS project_titles
 FROM clients c`
 
 export const clients = new Hono<AppEnv>()
@@ -67,7 +69,7 @@ clients.get('/:id', async c => {
     all<Charge>(c.env.DB, `SELECT * FROM charges WHERE client_id = ? ORDER BY charged_at DESC LIMIT 100`, id),
     all<Payment>(c.env.DB, `SELECT * FROM payments WHERE client_id = ? ORDER BY paid_at DESC LIMIT 100`, id),
     all<Appointment>(c.env.DB, `SELECT * FROM appointments WHERE client_id = ? AND starts_at >= ? AND status = 'scheduled' ORDER BY starts_at LIMIT 10`, id, d0),
-    all<Appointment>(c.env.DB, `SELECT * FROM appointments WHERE client_id = ? ORDER BY starts_at DESC LIMIT 200`, id),
+    all<Appointment>(c.env.DB, `SELECT a.*, p.title AS project_title FROM appointments a LEFT JOIN projects p ON p.id = a.project_id WHERE a.client_id = ? ORDER BY a.starts_at DESC LIMIT 200`, id),
     first<{ charged: number; paid: number; sessions: number }>(c.env.DB,
       `SELECT (SELECT COALESCE(SUM(amount),0) FROM charges WHERE client_id = ?1) AS charged,
               (SELECT COALESCE(SUM(amount),0) FROM payments WHERE client_id = ?1) AS paid,
@@ -129,6 +131,42 @@ clients.patch('/:id', async c => {
   if (!sets.length) fail(400, 'אין מה לעדכן')
   await run(c.env.DB, `UPDATE clients SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
   return c.json(await first<Client>(c.env.DB, `SELECT * FROM clients WHERE id = ?`, id))
+})
+
+// ---------- לוגו ----------
+const LOGO_MIME = ['image/png', 'image/webp', 'image/jpeg'] as const
+const LOGO_MAX = 400_000 // תווי base64, כ-300KB. הדפדפן מקטין ל-256 פיקסלים לפני השליחה
+
+clients.get('/:id/logo', async c => {
+  const row = must(await first<{ mime: string; data: string }>(c.env.DB, `SELECT mime, data FROM client_logos WHERE client_id = ?`, c.req.param('id')), 'אין לוגו')
+  const bin = Uint8Array.from(atob(row.data), ch => ch.charCodeAt(0))
+  // הכתובת כוללת ?v=<מתי עודכן>, אז מותר לשמור במטמון של הדפדפן לזמן רב
+  return new Response(bin, { headers: { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=31536000, immutable' } })
+})
+
+clients.put('/:id/logo', async c => {
+  const id = c.req.param('id')
+  must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, id), 'הלקוח לא נמצא')
+  const b = await body(c.req.raw)
+  const m = typeof b.data === 'string' ? /^data:(image\/(?:png|webp|jpeg));base64,([A-Za-z0-9+/=]+)$/.exec(b.data) : null
+  if (!m || !(LOGO_MIME as readonly string[]).includes(m[1])) fail(400, 'קובץ הלוגו לא תקין')
+  if (m[2].length > LOGO_MAX) fail(400, 'הלוגו גדול מדי')
+  const at = nowIso()
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO client_logos (client_id, mime, data) VALUES (?,?,?)
+      ON CONFLICT(client_id) DO UPDATE SET mime = excluded.mime, data = excluded.data`).bind(id, m[1], m[2]),
+    c.env.DB.prepare(`UPDATE clients SET logo_at = ? WHERE id = ?`).bind(at, id),
+  ])
+  return c.json({ logo_at: at })
+})
+
+clients.delete('/:id/logo', async c => {
+  const id = c.req.param('id')
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM client_logos WHERE client_id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE clients SET logo_at = NULL WHERE id = ?`).bind(id),
+  ])
+  return c.json({ logo_at: null })
 })
 
 // ---------- פרויקטים ----------
