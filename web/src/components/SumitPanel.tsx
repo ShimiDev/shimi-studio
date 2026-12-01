@@ -40,6 +40,10 @@ export function SumitPanel({ data, save }: { data: Settings; save(p: Partial<Set
     try { const n = await pages('/sumit/documents/fetch', 'מייבא מסמכים'); bump(); toast(`יובאו ${n} מסמכים מסאמיט`) }
     catch (e) { fail(e) } finally { setBusy(null) }
   }
+  const importExpenses = async () => {
+    try { const n = await pages('/sumit/expenses/fetch', 'מייבא הוצאות'); bump(); toast(`יובאו ${n} הוצאות מסאמיט`) }
+    catch (e) { fail(e) } finally { setBusy(null) }
+  }
   const sync = async () => {
     setBusy('מסנכרן…')
     try { await api.post('/sumit/sync'); bump(); toast('סונכרן') } catch (e) { fail(e) } finally { setBusy(null) }
@@ -66,7 +70,9 @@ export function SumitPanel({ data, save }: { data: Settings; save(p: Partial<Set
               </span></div>
             <div><b>3. ייבוא מסמכים</b><span className="mute">כל הקבלות, דרישות התשלום והצעות המחיר שהיו, משויכים ללקוחות שחוברו.</span>
               <button className="btn small" type="button" disabled={!!busy} onClick={importDocs}>ייבוא</button></div>
-            <div><b>סנכרון</b><span className="mute">קורה לבד כל רבע שעה (45 הימים האחרונים). אפשר גם עכשיו.</span>
+            <div><b>4. ייבוא הוצאות</b><span className="mute">חשבוניות וקבלות של ספקים שנקלטו בסאמיט. אחר כך אפשר לקבוע לכל הוצאה קטגוריה ופרויקט.</span>
+              <button className="btn small" type="button" disabled={!!busy} onClick={importExpenses}>ייבוא</button></div>
+            <div><b>סנכרון</b><span className="mute">קורה לבד כל רבע שעה, מסמכים והוצאות (45 הימים האחרונים). אפשר גם עכשיו.</span>
               <button className="btn small ghost" type="button" disabled={!!busy} onClick={sync}>סנכרון עכשיו</button></div>
           </div>
           {busy && <p className="mute" role="status">{busy}</p>}

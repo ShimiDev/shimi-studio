@@ -5,7 +5,7 @@ import type { AppEnv } from '../env'
 import { all, first, uid, fail, nowIso } from '../lib/db'
 import { body, int, str } from '../lib/validate'
 import { sumit, sumitConfigured } from '../lib/sumit'
-import { syncDocsPage, syncRecent } from './documents'
+import { syncDocsPage, syncExpensesPage, syncRecent } from './documents'
 import type { SumitCustomerRow } from '../../shared/types'
 
 interface SumitCustomer { ID: number | null; Name: string | null; Phone: string | null; EmailAddress: string | null; CompanyNumber: string | null }
@@ -141,6 +141,12 @@ sumitRoutes.post('/documents/fetch', async c => {
   if (r.next == null) await c.env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('sumit_last_sync', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
     .bind(JSON.stringify(nowIso())).run()
   return c.json(r)
+})
+
+/** ייבוא עמוד של הוצאות (מסמכי ספקים). { start } */
+sumitRoutes.post('/expenses/fetch', async c => {
+  const b = await body(c.req.raw)
+  return c.json(await syncExpensesPage(c.env, { start: int(b, 'start', { min: 0 }) ?? 0, size: 150 }))
 })
 
 /** סנכרון עכשיו (מה שהשתנה ב-45 הימים האחרונים) */
