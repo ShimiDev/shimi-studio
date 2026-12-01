@@ -40,7 +40,9 @@ function build(now = new Date()) {
     { id: 'dana-kids', client_id: 'dana', title: 'שירי ילדים', billing_mode: 'hourly', unit_price: null, quote_amount: null, quoted_hours: 20, status: 'active' },
     { id: 'choir-hanuka', client_id: 'choir', title: 'אלבום חנוכה', billing_mode: 'fixed', unit_price: 950000, quote_amount: 950000, quoted_hours: 45, status: 'active' },
     { id: 'yuval-single', client_id: 'yuval', title: 'סינגל "לילה בעיר"', billing_mode: 'per_song', unit_price: 120000, quote_amount: 120000, quoted_hours: null, status: 'active' },
-    { id: 'mirpeset-album', client_id: 'mirpeset', title: 'אלבום "בין השורות"', billing_mode: 'fixed', unit_price: 1400000, quote_amount: 1400000, quoted_hours: 70, status: 'done' },
+    { id: 'mirpeset-album', client_id: 'mirpeset', title: 'אלבום "בין השורות"', billing_mode: 'fixed', unit_price: 1400000, quote_amount: 1400000, quoted_hours: 70, status: 'done', stage: 'closed' },
+    { id: 'omer-single', client_id: 'omer', title: 'סינגל ראשון', billing_mode: null, unit_price: null, quote_amount: null, quoted_hours: 12, status: 'active' },
+    { id: 'noa-acoustic', client_id: 'noa', title: 'גרסאות אקוסטיות', billing_mode: 'per_song', unit_price: 60000, quote_amount: 180000, quoted_hours: null, status: 'active' },
   ]
 
   const products: Row[] = [

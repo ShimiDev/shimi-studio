@@ -54,8 +54,27 @@ export interface Project {
   unit_price: number | null
   quote_amount: number | null
   quoted_hours: number | null
-  status: 'active' | 'done'
+  status: 'active' | 'done'   // נגזר מ-stage: סגור = done, אחרת active
+  stage: ProjectStage
+  closed_at: string | null
+  notes: string | null
   created_at: string
+}
+
+export type ProjectStage = 'not_started' | 'in_progress' | 'closed'
+export const PROJECT_STAGES: Record<ProjectStage, string> = { not_started: 'לא החל', in_progress: 'בעבודה', closed: 'סגור' }
+
+/** פרויקט בכרטיס הלקוח, עם הנתונים לכרטיס */
+export interface ProjectCard extends Project {
+  seconds: number       // כל השעות
+  rec_seconds: number   // הקלטה
+  edit_seconds: number  // כל מה שאינו הקלטה (עריכה, מיקס, וסשנים ישנים)
+  mix_seconds: number   // מתוכן מיקס
+  charged: number
+  paid: number
+  next_appt: string | null
+  upcoming: number      // תורים מוזמנים מהיום והלאה
+  sessions: number
 }
 
 export interface TimeEntry {

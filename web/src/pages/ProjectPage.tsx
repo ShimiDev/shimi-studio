@@ -7,7 +7,7 @@ import { money, hours, time, date } from '../format'
 import { ActionMenu } from '../components/WorkMenu'
 import { ChargeForm, PaymentForm, ProjectForm } from '../components/Forms'
 import {
-  BILLING_MODES, PAY_METHODS, workKind,
+  BILLING_MODES, PAY_METHODS, PROJECT_STAGES, workKind, type ProjectStage,
   type BillingMode, type Charge, type Client, type Note, type Payment, type Project, type TimeEntry,
 } from '../../../shared/types'
 
@@ -45,13 +45,13 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   const assign = async () => {
     try { const r = await api.post<{ assigned: number }>('/time/assign', { project_id: p.id }); S.bump(); S.toast(`${r.assigned} סשנים שויכו ל${p.title}`) } catch (e) { S.fail(e) }
   }
-  const setStatus = async (status: 'active' | 'done') => {
-    try { await api.patch(`/projects/${p.id}`, { status }); S.bump(); S.toast(status === 'done' ? 'הפרויקט סומן כהסתיים' : 'הפרויקט נפתח מחדש') } catch (e) { S.fail(e) }
+  const setStage = async (stage: ProjectStage) => {
+    try { await api.patch(`/projects/${p.id}`, { stage }); S.bump(); S.toast(`הפרויקט סומן: ${PROJECT_STAGES[stage]}`) } catch (e) { S.fail(e) }
   }
   const more: [string, () => void][] = [
     ['רישום תשלום', () => setDialog('pay')],
     ['עריכת פרויקט ותמחור', () => setDialog('edit')],
-    p.status === 'active' ? ['סימון כהסתיים', () => setStatus('done')] : ['פתיחה מחדש', () => setStatus('active')],
+    ...(Object.keys(PROJECT_STAGES) as ProjectStage[]).filter(s => s !== p.stage).map(s => [s === 'closed' ? 'סגירת הפרויקט' : `סימון: ${PROJECT_STAGES[s]}`, () => setStage(s)] as [string, () => void]),
   ]
 
   return (
@@ -62,7 +62,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       <header className="cp-head panel">
         <div className="cp-id">
           <div className="mute pj-kicker">סיכום פרויקט · {c.name}</div>
-          <h1>{p.title}{p.status === 'done' && <span className="pill" style={{ marginInlineStart: 8 }}>הסתיים</span>}</h1>
+          <h1>{p.title}<span className={`pill ${p.stage === 'in_progress' ? 'gold' : p.stage === 'not_started' ? 'new' : ''}`} style={{ marginInlineStart: 8 }}>{PROJECT_STAGES[p.stage]}</span></h1>
+          {p.notes && <p className="mute no-print" style={{ margin: '4px 0 0' }}>{p.notes}</p>}
           <div className="mute">{BILLING_MODES[d.mode]} · {priceLine}{!p.billing_mode && ' (לפי ההגדרות)'}</div>
         </div>
         <div className="cp-actions no-print">
