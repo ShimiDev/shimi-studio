@@ -1,0 +1,80 @@
+/* עמוד הכספים, מסמכים ודוח עבודה. צבעים רק מהטוקנים */
+.money .room-busy { margin-bottom: 12px; justify-content: flex-start }
+.fin-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; padding: 10px 14px }
+.fin-filter select, .fin-filter input[type="date"] { min-height: 34px; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 4px 8px }
+.fin-filter .inline { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--mute) }
+.fin-combo { min-width: 210px; flex: 0 1 260px }
+.fin-stats { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) }
+.stat.as-btn { text-align: start; font: inherit; color: inherit; cursor: pointer; display: block; width: 100% }
+.stat.as-btn:hover { border-color: var(--line2) }
+.stat .mute { display: block; font-size: 12px; margin-top: 2px }
+.stat b.neg, .list .amt.neg { color: var(--danger) }
+.fin-tabs .count { display: inline-block; margin-inline-start: 6px; min-width: 18px; padding: 0 5px; border-radius: 9px; font-size: 11px; background: color-mix(in srgb, var(--amber) 22%, transparent); color: var(--amber) }
+.fin-tabs button[aria-pressed="true"] .count { background: var(--bg); color: var(--fg) }
+.list.docs td { vertical-align: middle }
+.list.docs tr.cancelled td { opacity: .55 }
+.list.docs tr.cancelled td:nth-child(2) b { text-decoration: line-through }
+.doc-desc { font-size: 12px; max-width: 28rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pill.warn { background: color-mix(in srgb, var(--amber) 14%, transparent); color: var(--amber) }
+.btn.danger { color: var(--danger) }
+.legend { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute) }
+.legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-inline-start: 8px }
+.legend i.inc { background: var(--gold) } .legend i.exp { background: var(--dim) } .legend i.prof { background: var(--ok); border-radius: 50% }
+
+/* גרף חודשי */
+.mchart { width: 100%; height: auto; max-height: 280px; display: block; margin-top: 8px }
+.mchart .axis { stroke: var(--line2) }
+.mchart .inc { fill: var(--gold) }
+.mchart .exp { fill: var(--dim) }
+.mchart .prof { fill: var(--ok); stroke: var(--panel); stroke-width: 1.5 }
+.mchart .loss { fill: var(--danger); stroke: var(--panel); stroke-width: 1.5 }
+.mchart .lbl { fill: var(--mute); font-size: 11px }
+.mchart .hit { fill: transparent }
+.mchart g.pick { cursor: pointer }
+.mchart g.pick:hover .hit { fill: var(--tint) }
+
+/* טופס מסמך */
+.doc-lines { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: 14px }
+.doc-lines th { text-align: start; color: var(--mute); font-weight: 500; font-size: 12px; padding: 4px 6px }
+.doc-lines td { padding: 4px 6px }
+.doc-lines td:first-child { width: 55% }
+.doc-lines input { width: 100%; min-height: 36px; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 4px 8px }
+.doc-lines input.num { direction: ltr; text-align: left; max-width: 7.5rem }
+.doc-lines .amt { font-family: var(--f-mono); direction: ltr; text-align: left; white-space: nowrap }
+.doc-lines tfoot td { padding-top: 8px }
+.doc-prod { margin-inline-start: 8px; min-height: 32px; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 2px 8px }
+
+/* הגדרות סאמיט ומסך התאמה */
+.sumit-steps { display: grid; gap: 10px }
+.sumit-steps > div { display: grid; grid-template-columns: 9rem 1fr auto; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line) }
+.sumit-steps > div:last-child { border-bottom: 0 }
+.sumit-steps .mute { font-size: 13px }
+.match-list { max-height: 60vh; overflow: auto }
+.match-list select { min-height: 34px; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 2px 6px }
+.match-q { min-height: 34px; background: var(--bg); color: var(--fg); border: 1px solid var(--line2); border-radius: var(--r-sm); padding: 4px 10px; min-width: 14rem }
+.client-fin .ctools { margin-bottom: 12px }
+
+/* דוח עבודה: דף מעוצב מעל הכול, להדפסה או PDF */
+.report-sheet { position: fixed; inset: 0; z-index: 80; overflow: auto; background: var(--bg); padding: 16px }
+.report-tools { display: flex; gap: 8px; max-width: 860px; margin: 0 auto 12px }
+.report-page { max-width: 860px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 32px 36px; color: var(--fg) }
+.report-page header { display: flex; align-items: center; gap: 14px; margin-bottom: 20px }
+.report-page header img { border-radius: 12px }
+.report-page h1 { margin: 0; font-size: 26px }
+.report-page h2 { font-size: 16px; margin: 22px 0 8px }
+.report-meta, .report-totals { display: flex; flex-wrap: wrap; gap: 12px 28px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line) }
+.report-totals { border: 0; padding: 10px 0 0 }
+.report-meta > div, .report-totals > div { display: flex; flex-direction: column; gap: 2px }
+.report-meta small, .report-totals small { color: var(--mute); font-size: 12px }
+.report-totals b { font-family: var(--f-mono); font-size: 18px; unicode-bidi: isolate }
+.report-page .num { font-family: var(--f-mono); direction: ltr; text-align: start }
+@media print {
+  body.printing-report .app { display: none !important }
+  body.printing-report .report-sheet { position: static; padding: 0; background: #fff !important }
+  body.printing-report .report-page { border: 0; padding: 0; max-width: none; background: #fff !important; color: #111 !important }
+  body.printing-report .report-page .mute, body.printing-report .report-page small { color: #555 !important }
+  body.printing-report .report-page .list td, body.printing-report .report-page .list th { color: #111 !important; border-color: #ccc !important }
+  body.printing-report .report-meta, body.printing-report .report-totals { border-color: #ccc !important }
+  .report-page section { break-inside: avoid-page }
+}
+.chip[aria-pressed=true] { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); font-weight: 500 }

@@ -14,5 +14,10 @@ export interface Env {
   SMTP_FROM?: string
   /** off = בלי הצפנה. רק לבדיקות מקומיות */
   SMTP_TLS?: string
+  /** סאמיט (הנהלת חשבונות). Secrets בלוח של Cloudflare */
+  SUMIT_API_KEY?: string
+  SUMIT_COMPANY_ID?: string
+  /** רק ב-.dev.vars: שרת סאמיט מדומה לבדיקות */
+  SUMIT_BASE?: string
 }
 export type AppEnv = { Bindings: Env }

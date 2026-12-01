@@ -200,38 +200,92 @@ payments.delete('/:id', async c => {
 export const expenses = new Hono<AppEnv>()
 
 expenses.get('/', async c => {
-  const from = c.req.query('from'); const to = c.req.query('to')
-  return c.json(from && to
-    ? await all<Expense>(c.env.DB, `SELECT * FROM expenses WHERE spent_at >= ? AND spent_at < ? ORDER BY spent_at DESC`, from, to)
-    : await all<Expense>(c.env.DB, `SELECT * FROM expenses ORDER BY spent_at DESC LIMIT 300`))
+  const q = c.req.query()
+  const where: string[] = []; const vals: unknown[] = []
+  if (q.from && q.to) { where.push('e.spent_at >= ? AND e.spent_at < ?'); vals.push(q.from, q.to) }
+  if (q.project_id) { where.push('e.project_id = ?'); vals.push(q.project_id) }
+  else if (q.client_id) { where.push('e.project_id IN (SELECT id FROM projects WHERE client_id = ?)'); vals.push(q.client_id) }
+  return c.json(await all<Expense>(c.env.DB,
+    `SELECT e.*, p.title AS project_title, cl.name AS client_name, p.client_id,
+       EXISTS(SELECT 1 FROM expense_files f WHERE f.expense_id = e.id) AS has_file
+     FROM expenses e LEFT JOIN projects p ON p.id = e.project_id LEFT JOIN clients cl ON cl.id = p.client_id
+     ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY e.spent_at DESC LIMIT 1000`, ...vals))
 })
+
+/** פרויקט של הוצאה: חייב להיות קיים */
+async function expenseProject(db: D1Database, id: string | null) {
+  if (id) must(await first(db, `SELECT id FROM projects WHERE id = ?`, id), 'הפרויקט לא נמצא')
+  return id
+}
 
 expenses.post('/', async c => {
   const b = await body(c.req.raw)
   const id = uid()
   await run(c.env.DB,
-    `INSERT INTO expenses (id, category, vendor, amount, vat_amount, spent_at, notes) VALUES (?,?,?,?,?,?,?)`,
+    `INSERT INTO expenses (id, category, vendor, amount, vat_amount, spent_at, notes, project_id) VALUES (?,?,?,?,?,?,?,?)`,
     id, oneOf(b, 'category', CATEGORIES, 'other'), str(b, 'vendor', { max: 160 }),
     int(b, 'amount', { required: true, min: 1, max: 100_000_000 }), int(b, 'vat_amount', { min: 0 }),
-    iso(b, 'spent_at') ?? nowIso(), str(b, 'notes', { max: 1000 }))
+    iso(b, 'spent_at') ?? nowIso(), str(b, 'notes', { max: 1000 }), await expenseProject(c.env.DB, str(b, 'project_id')))
   return c.json(await first<Expense>(c.env.DB, `SELECT * FROM expenses WHERE id = ?`, id), 201)
 })
 
 expenses.patch('/:id', async c => {
   const cur = must(await first<Expense>(c.env.DB, `SELECT * FROM expenses WHERE id = ?`, c.req.param('id')))
   const b = await body(c.req.raw)
-  await run(c.env.DB, `UPDATE expenses SET category = ?, vendor = ?, amount = ?, vat_amount = ?, spent_at = ?, notes = ? WHERE id = ?`,
+  await run(c.env.DB, `UPDATE expenses SET category = ?, vendor = ?, amount = ?, vat_amount = ?, spent_at = ?, notes = ?, project_id = ? WHERE id = ?`,
     'category' in b ? oneOf(b, 'category', CATEGORIES) : cur.category,
     'vendor' in b ? str(b, 'vendor', { max: 160 }) : cur.vendor,
     'amount' in b ? int(b, 'amount', { required: true, min: 1, max: 100_000_000 }) : cur.amount,
     'vat_amount' in b ? int(b, 'vat_amount', { min: 0 }) : cur.vat_amount,
     iso(b, 'spent_at') ?? cur.spent_at,
-    'notes' in b ? str(b, 'notes', { max: 1000 }) : cur.notes, cur.id)
+    'notes' in b ? str(b, 'notes', { max: 1000 }) : cur.notes,
+    'project_id' in b ? await expenseProject(c.env.DB, str(b, 'project_id')) : cur.project_id, cur.id)
   return c.json(await first<Expense>(c.env.DB, `SELECT * FROM expenses WHERE id = ?`, cur.id))
 })
 
 expenses.delete('/:id', async c => {
   const r = await run(c.env.DB, `DELETE FROM expenses WHERE id = ?`, c.req.param('id'))
   if (!r.meta.changes) fail(404, 'לא נמצא')
+  return c.json({ ok: true })
+})
+
+// ---------- קובץ חשבונית להוצאה ----------
+const FILE_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'] as const
+const FILE_MAX = 1_900_000   // שורה במסד מוגבלת ל-2MB
+
+/** העלאה: גוף הבקשה הוא הקובץ עצמו. השם ב-X-File-Name (מקודד) */
+expenses.put('/:id/file', async c => {
+  const id = c.req.param('id')
+  must(await first(c.env.DB, `SELECT id FROM expenses WHERE id = ?`, id), 'ההוצאה לא נמצאה')
+  const mime = (c.req.header('Content-Type') ?? '').split(';')[0].trim()
+  if (!FILE_TYPES.includes(mime as never)) fail(400, 'אפשר לצרף PDF או תמונה (JPG, PNG, WEBP)')
+  const data = await c.req.arrayBuffer()
+  if (!data.byteLength) fail(400, 'הקובץ ריק')
+  if (data.byteLength > FILE_MAX) fail(400, 'הקובץ גדול מדי (עד 1.9MB). אפשר לסרוק ברזולוציה נמוכה יותר')
+  let name = 'חשבונית'
+  try { name = decodeURIComponent(c.req.header('X-File-Name') ?? '').slice(0, 160) || name } catch { /* שם פגום: נשאר ברירת המחדל */ }
+  await c.env.DB.batch([
+    c.env.DB.prepare(`INSERT INTO expense_files (expense_id, mime, data) VALUES (?,?,?) ON CONFLICT(expense_id) DO UPDATE SET mime = excluded.mime, data = excluded.data`).bind(id, mime, new Uint8Array(data)),
+    c.env.DB.prepare(`UPDATE expenses SET file_name = ? WHERE id = ?`).bind(name, id),
+  ])
+  return c.json({ ok: true, file_name: name })
+})
+
+expenses.get('/:id/file', async c => {
+  const row = must(await first<{ mime: string; data: ArrayBuffer | number[]; file_name: string | null }>(c.env.DB,
+    `SELECT f.mime, f.data, e.file_name FROM expense_files f JOIN expenses e ON e.id = f.expense_id WHERE f.expense_id = ?`, c.req.param('id')), 'אין קובץ להוצאה הזו')
+  const bytes = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data)
+  return new Response(bytes, { headers: {
+    'Content-Type': row.mime, 'Cache-Control': 'private, max-age=300',
+    'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(row.file_name ?? 'file')}`,
+  } })
+})
+
+expenses.delete('/:id/file', async c => {
+  const id = c.req.param('id')
+  await c.env.DB.batch([
+    c.env.DB.prepare(`DELETE FROM expense_files WHERE expense_id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE expenses SET file_name = NULL WHERE id = ?`).bind(id),
+  ])
   return c.json({ ok: true })
 })
