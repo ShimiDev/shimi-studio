@@ -3,6 +3,7 @@ import type { AppEnv } from '../env'
 import { all, first, run, uid, must, nowIso, fail } from '../lib/db'
 import { body, str, oneOf, int, color, bool, num } from '../lib/validate'
 import { israelDayRange } from '../../shared/time'
+import { colorsFromName } from '../../shared/colors'
 import { getSettings } from './settings'
 import { projectTracks, projectContacts } from './tracks'
 import { APPT_LIST_SQL } from './calendar'
@@ -14,21 +15,6 @@ const STAGES = ['not_started', 'in_progress', 'closed'] as const
 
 // שניות נטו של סשנים שהסתיימו, מחושב ב-SQL
 export const SECONDS_SQL = `CAST(ROUND((julianday(ended_at) - julianday(started_at)) * 86400) AS INTEGER) - paused_seconds`
-
-/** צבעים יציבים מתוך השם, כדי שלכל לקוח חדש תהיה דמות משלו בלי לבחור */
-function colorsFromName(name: string): [string, string] {
-  let h = 0
-  for (const ch of name) h = (h * 31 + ch.codePointAt(0)!) >>> 0
-  const hue = h % 360
-  const hsl = (H: number, s: number, l: number) => {
-    s /= 100; l /= 100
-    const k = (n: number) => (n + H / 30) % 12
-    const a = s * Math.min(l, 1 - l)
-    const f = (n: number) => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)))))
-    return '#' + [f(0), f(8), f(4)].map(x => x.toString(16).padStart(2, '0')).join('')
-  }
-  return [hsl(hue, 85, 68), hsl((hue + 70) % 360, 70, 52)]
-}
 
 const SUMMARY_SQL = `
 SELECT c.*,
@@ -86,7 +72,7 @@ clients.get('/:id', async c => {
       `SELECT (SELECT COALESCE(SUM(amount),0) FROM charges WHERE client_id = ?1) AS charged,
               (SELECT COALESCE(SUM(amount),0) FROM payments WHERE client_id = ?1) AS paid,
               (SELECT COUNT(*) FROM time_entries WHERE client_id = ?1) AS sessions`, id),
-    all<Note>(c.env.DB, `SELECT * FROM notes WHERE client_id = ? ORDER BY created_at DESC LIMIT 200`, id),
+    all<Note>(c.env.DB, `SELECT n.*, t.kind AS entry_kind, t.title AS entry_title, t.started_at AS entry_started_at FROM notes n LEFT JOIN time_entries t ON t.id = n.time_entry_id WHERE n.client_id = ? ORDER BY n.created_at DESC LIMIT 200`, id),
     all<Reminder>(c.env.DB, `SELECT * FROM reminders WHERE client_id = ? ORDER BY done_at IS NOT NULL, created_at DESC LIMIT 200`, id),
   ])
   return c.json({ client, projects, time, charges, payments, appointments: appts, all_appointments: allAppts, totals, notes, tasks })
@@ -213,7 +199,7 @@ projects.get('/:id', async c => {
       `SELECT COUNT(*) AS n, COALESCE(SUM(${SECONDS_SQL}),0) AS seconds FROM time_entries
        WHERE client_id = ? AND project_id IS NULL AND charge_id IS NULL AND ended_at IS NOT NULL`, project.client_id),
     // הערות מהסשנים של הפרויקט, וגם הערות שנכתבו על הלקוח מחוץ לסשן מאז שהפרויקט נפתח
-    all<Note>(db, `SELECT n.* FROM notes n LEFT JOIN time_entries t ON t.id = n.time_entry_id
+    all<Note>(db, `SELECT n.*, t.kind AS entry_kind, t.title AS entry_title, t.started_at AS entry_started_at FROM notes n LEFT JOIN time_entries t ON t.id = n.time_entry_id
       WHERE t.project_id = ?1 OR (n.time_entry_id IS NULL AND n.client_id = ?2 AND n.created_at >= ?3) ORDER BY n.created_at`,
       project.id, project.client_id, project.created_at),
     projectTracks(db, project.id),

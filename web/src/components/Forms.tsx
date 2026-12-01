@@ -8,6 +8,7 @@ import { Modal, FormShell } from './Modal'
 import { entrySeconds } from '../../../shared/time'
 import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours, avaBg } from '../format'
 import { avatar } from '../three/overlay'
+import { colorsFromName, CLOTHES_COLORS, ACCENT_COLORS } from '../../../shared/colors'
 import {
   CLIENT_KINDS, PAY_METHODS, EXPENSE_CATEGORIES, BILLING_MODES, WORK_PICK, workKind,
   PRODUCT_UNITS, PROJECT_STAGES, type ProjectStage,
@@ -137,6 +138,43 @@ function LogoField({ client, colors, value, onChange }: {
   )
 }
 
+/** צבע הבגדים של הדמות: דמות גדולה בתצוגה חיה, צבעים מוכנים בלחיצה, וכל צבע אחר מהבוחר */
+function AvatarColors({ colors, onChange }: {
+  colors: { color_a: string; color_b: string; is_group: boolean }; onChange(k: 'color_a' | 'color_b', v: string): void
+}) {
+  const img = avatar({ color_a: colors.color_a, color_b: colors.color_b, is_group: colors.is_group ? 1 : 0 })
+  const row = (k: 'color_a' | 'color_b', label: string, list: string[]) => {
+    const cur = colors[k].toLowerCase()
+    const custom = !list.includes(cur)
+    return (
+      <div className="ac-row" role="radiogroup" aria-label={label}>
+        <span className="ac-label">{label}</span>
+        <div className="ac-sw">
+          {list.map(c => <button key={c} type="button" role="radio" aria-checked={cur === c} aria-label={c} className={`ac-dot ${cur === c ? 'on' : ''}`}
+            style={{ background: c }} onClick={() => onChange(k, c)} />)}
+          <label className={`ac-dot ac-custom ${custom ? 'on' : ''}`} title="צבע אחר" style={custom ? { background: colors[k] } : undefined}>
+            <span aria-hidden="true">{custom ? '' : '+'}</span>
+            <input type="color" value={colors[k]} aria-label={`${label}: צבע אחר`} onChange={e => onChange(k, e.target.value)} />
+          </label>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="field avacolors"><span>צבעי הדמות</span>
+      <div className="ac-box">
+        <div className="ac-prev" style={{ background: `linear-gradient(160deg, ${colors.color_a}33, ${colors.color_b}44)` }}>
+          {img && <img src={img} alt="תצוגה של הדמות" width={112} height={112} />}
+        </div>
+        <div className="ac-rows">
+          {row('color_a', 'בגדים', CLOTHES_COLORS)}
+          {row('color_b', 'נעליים ואוזניות', ACCENT_COLORS)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** סוג לקוח: שבבים לבחירה בלחיצה אחת, ו"+ סוג חדש" שמוסיף במקום בלי לצאת מהטופס */
 function TypePicker({ value, onChange }: { value: string; onChange(t: ClientType): void }) {
   const { fail } = useStore()
@@ -175,12 +213,18 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
     notes: client?.notes ?? '', project_title: '', color_a: client?.color_a ?? '', color_b: client?.color_b ?? '',
   })
   const [logo, setLogo] = useState<string | null | undefined>(undefined)
+  // לקוח חדש בלי בחירה: הצבעים נגזרים מהשם (כמו בשרת), כך שהתצוגה היא מה שיישמר
+  const [nameA, nameB] = colorsFromName(f.v.name.trim() || '?')
+  const colors = { color_a: f.v.color_a || nameA, color_b: f.v.color_b || nameB, is_group: f.v.is_group }
   const save = () => f.run(async () => {
     if (!f.v.name.trim()) throw new ApiError('צריך שם', 400)
     const payload = {
       name: f.v.name, type_id: f.v.type_id || null, is_group: f.v.is_group, phone: f.v.phone || null, email: f.v.email || null,
       hourly_rate: toAgorot(f.v.hourly_rate), notes: f.v.notes || null,
-      ...(client ? { color_a: f.v.color_a, color_b: f.v.color_b } : { project_title: f.v.project_title || null }),
+      ...(client ? { color_a: f.v.color_a, color_b: f.v.color_b } : {
+        project_title: f.v.project_title || null,
+        ...(f.v.color_a ? { color_a: f.v.color_a } : {}), ...(f.v.color_b ? { color_b: f.v.color_b } : {}),
+      }),
     }
     const c = client ? await api.patch<Client>(`/clients/${client.id}`, payload) : await api.post<Client>('/clients', payload)
     let logoFailed = false
@@ -208,14 +252,9 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
         <TypePicker value={f.v.type_id} onChange={t => f.setV(s => ({ ...s, type_id: t.id, is_group: client ? s.is_group : !!t.is_group }))} />
         <label className="field"><span>תעריף לשעה (₪)</span><input inputMode="decimal" value={f.v.hourly_rate} onChange={f.set('hourly_rate')} placeholder="לפי ההגדרות" /></label>
         <label className="check"><input type="checkbox" checked={f.v.is_group} onChange={f.set('is_group')} />הרכב (שלוש דמויות בחלון)</label>
-        <LogoField client={client} colors={{ color_a: f.v.color_a, color_b: f.v.color_b, is_group: f.v.is_group }} value={logo} onChange={setLogo} />
+        <AvatarColors colors={colors} onChange={(k, v) => f.setV(s => ({ ...s, [k]: v }))} />
+        <LogoField client={client} colors={colors} value={logo} onChange={setLogo} />
         {!client && <label className="field"><span>פרויקט ראשון (לא חובה)</span><input value={f.v.project_title} onChange={f.set('project_title')} placeholder="למשל: אלבום בכורה" /></label>}
-        {client && (
-          <div className="fields2">
-            <label className="field"><span>צבע ראשי של הדמות</span><input type="color" value={f.v.color_a} onChange={f.set('color_a')} /></label>
-            <label className="field"><span>צבע משני</span><input type="color" value={f.v.color_b} onChange={f.set('color_b')} /></label>
-          </div>
-        )}
         <label className="field"><span>הערות</span><textarea value={f.v.notes} onChange={f.set('notes')} /></label>
       </FormShell>
     </Modal>
@@ -597,21 +636,22 @@ export function ExpenseForm({ expense, onClose }: { expense?: Expense; onClose()
 export function ManualTimeForm({ clientId, entry, onClose }: { clientId: string; entry?: TimeEntry; onClose(): void }) {
   const { bump, toast } = useStore()
   const f = useForm(entry
-    ? { project_id: entry.project_id ?? '', kind: entry.kind as string, started: toLocalInput(entry.started_at), minutes: String(Math.max(1, Math.round(entrySeconds(entry) / 60))), notes: entry.notes ?? '' }
-    : { project_id: '', kind: 'edit', started: toLocalInput(new Date(Date.now() - 2 * 3600e3)), minutes: '120', notes: '' })
+    ? { project_id: entry.project_id ?? '', kind: entry.kind as string, started: toLocalInput(entry.started_at), minutes: String(Math.max(1, Math.round(entrySeconds(entry) / 60))), notes: entry.notes ?? '', title: entry.title ?? '' }
+    : { project_id: '', kind: 'edit', started: toLocalInput(new Date(Date.now() - 2 * 3600e3)), minutes: '120', notes: '', title: '' })
   // מציגים מראש לאיזה פרויקט השעות ייכנסו. "בלי פרויקט" שנבחר במפורש נשמר כך
   const [picked, setPicked] = useState(!!entry)
   useDefaultProject(clientId, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) })
   const save = () => f.run(async () => {
     const minutes = Number(f.v.minutes)
     if (!Number.isInteger(minutes) || minutes < 1) throw new ApiError('כמה דקות? מספר שלם', 400)
-    const body = { project_id: f.v.project_id || null, kind: f.v.kind, started_at: fromLocalInput(f.v.started), minutes, notes: f.v.notes || null }
+    const body = { project_id: f.v.project_id || null, kind: f.v.kind, started_at: fromLocalInput(f.v.started), minutes, notes: f.v.notes || null, title: f.v.title.trim() || null }
     if (entry) await api.patch(`/time/${entry.id}`, body); else await api.post('/time', { ...body, client_id: clientId })
     bump(); toast(entry ? 'הסשן עודכן' : 'השעות נרשמו'); onClose()
   })
   return (
     <Modal title={entry ? 'עריכת סשן' : 'הוספת שעות ידנית'} onClose={onClose}>
       <FormShell onSubmit={save} busy={f.busy} error={f.error} onCancel={onClose}>
+        <label className="field"><span>כותרת</span><input value={f.v.title} maxLength={160} onChange={f.set('title')} placeholder="למשל: עריכת ווקאל לשיר 3" /></label>
         <ProjectSelect clientId={clientId} value={f.v.project_id} onChange={v => { setPicked(true); f.setV(s => ({ ...s, project_id: v })) }} />
         <div className="fields2">
           <label className="field"><span>סוג עבודה</span>

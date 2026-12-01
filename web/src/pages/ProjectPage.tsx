@@ -3,10 +3,11 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useStore, useData } from '../store'
-import { money, hours, time, date, when } from '../format'
+import { money, hours, time, date, when, noteWhere } from '../format'
 import { ActionMenu } from '../components/WorkMenu'
 import { ChargeForm, PaymentForm, ProjectForm, AppointmentForm } from '../components/Forms'
 import { TracksPanel, PeoplePanel } from '../components/Tracks'
+import { SessionTitle } from '../components/SessionTitle'
 import {
   BILLING_MODES, PAY_METHODS, PROJECT_STAGES, workKind, type ProjectStage,
   type BillingMode, type Charge, type Client, type Note, type Track, type ProjectContact, type Appointment, type Payment, type Project, type TimeEntry,
@@ -140,10 +141,11 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {d.sessions.length > 0 && <section className="panel">
         <h4>כל הסשנים</h4>
         <div className="scroll-x"><table className="list pj-table">
-          <thead><tr><th>תאריך</th><th>סוג</th><th>שעות</th><th>משך</th><th>מצב</th></tr></thead>
+          <thead><tr><th>תאריך</th><th>סוג</th><th>כותרת</th><th>שעות</th><th>משך</th><th>מצב</th></tr></thead>
           <tbody>{d.sessions.map(s => <tr key={s.id}>
             <td className="nowrap">{date(s.started_at)}</td>
             <td><span className="kind-dot" style={{ background: workKind(s.kind).color }} />{workKind(s.kind).label}{s.source === 'manual' ? ' · ידני' : ''}</td>
+            <td><SessionTitle value={s.title} onSave={async title => { try { await api.patch(`/time/${s.id}`, { title: title || null }); S.bump() } catch (e) { S.fail(e) } }} /></td>
             <td className="nowrap num">{time(s.started_at)}–{s.ended_at ? time(s.ended_at) : 'עכשיו'}</td>
             <td className="num">{s.seconds != null ? hh(s.seconds) : 'רץ'}</td>
             <td>{!s.ended_at ? <span className="pill">רץ</span> : !hourly ? <span className="mute">במחיר הפרויקט</span> : s.charge_id ? <span className="pill ok">חויב</span> : <span className="pill gold">לא חויב</span>}</td>
@@ -165,7 +167,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {/* הערות פנימיות: לא מודפסות, כי הסיכום נשלח ללקוח */}
       {d.notes.length > 0 && <section className="panel no-print">
         <h4>הערות מהסשנים</h4>
-        <div className="cp-rows">{d.notes.map(n => <div key={n.id} className="cp-row cp-note-row"><span className="nowrap mute">{date(n.created_at)}</span><span className="grow">{n.text}</span></div>)}</div>
+        <div className="cp-rows">{d.notes.map(n => <div key={n.id} className="cp-row cp-note-row"><span className="nowrap mute">{date(n.created_at)} <span className="num">{time(n.created_at)}</span></span><span className="grow">{n.text}{noteWhere(n) && <small className="note-at">{noteWhere(n)}</small>}</span></div>)}</div>
       </section>}
 
       {moreEl && <ActionMenu anchor={moreEl} items={more} onClose={() => setMoreEl(null)} />}

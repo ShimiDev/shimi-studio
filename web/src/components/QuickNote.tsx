@@ -3,10 +3,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { useStore } from '../store'
-import { time } from '../format'
+import { time, stamp } from '../format'
 
 type Kind = 'note' | 'task'
-interface Saved { id: string; kind: Kind; text: string; at: string }
+interface Saved { id: string; kind: Kind; text: string; at: string; sec?: number | null }
 
 const key = (s: string) => `qn:${s}`
 const load = (s: string): Saved[] => { try { return JSON.parse(sessionStorage.getItem(key(s)) ?? '[]') } catch { return [] } }
@@ -46,11 +46,11 @@ export function QuickNote({ anchor, clientId, entryId, title, onClose }: {
     if (!t || busy) return
     setBusy(true)
     try {
-      const r = await api.post<{ id: string }>('/notes', { kind, text: t, client_id: clientId, time_entry_id: entryId })
-      const next = [{ id: r.id, kind, text: t, at: new Date().toISOString() }, ...saved].slice(0, 20)
+      const r = await api.post<{ id: string; at_seconds?: number | null }>('/notes', { kind, text: t, client_id: clientId, time_entry_id: entryId })
+      const next = [{ id: r.id, kind, text: t, at: new Date().toISOString(), sec: r.at_seconds }, ...saved].slice(0, 20)
       setSaved(next); try { sessionStorage.setItem(key(scope), JSON.stringify(next)) } catch { /* */ }
       setText(''); input.current?.focus()
-      S.toast(kind === 'task' ? 'המשימה נשמרה' : 'ההערה נשמרה')
+      S.toast(kind === 'task' ? 'המשימה נשמרה' : r.at_seconds != null ? `ההערה נשמרה בדקה ${stamp(r.at_seconds)} של הסשן` : 'ההערה נשמרה')
       if (!S.privacy) S.bump()
     } catch (e) { S.fail(e) } finally { setBusy(false) }
   }
@@ -74,7 +74,7 @@ export function QuickNote({ anchor, clientId, entryId, title, onClose }: {
         <button className="btn small primary" type="button" disabled={!text.trim() || busy} onClick={save}>{busy ? 'שומר…' : 'שמירה'}</button>
       </div>
       {saved.length > 0 && <ul className="qn-list" aria-label="נשמרו בסשן הזה">
-        {saved.map(s => <li key={s.id}><span className={`pill ${s.kind === 'task' ? 'gold' : ''}`}>{s.kind === 'task' ? 'משימה' : 'הערה'}</span><span className="grow">{s.text}</span><span className="mute num">{time(s.at)}</span></li>)}
+        {saved.map(s => <li key={s.id}><span className={`pill ${s.kind === 'task' ? 'gold' : ''}`}>{s.kind === 'task' ? 'משימה' : 'הערה'}</span><span className="grow">{s.text}</span><span className="mute num" title={time(s.at)}>{s.sec != null ? stamp(s.sec) : time(s.at)}</span></li>)}
       </ul>}
     </div>
   )

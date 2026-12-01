@@ -653,3 +653,32 @@ button.cp-row:hover { background: var(--panel2) }
 .people-name:hover b { color: var(--gold-hi) }
 .people-acts { display: flex; gap: 4px; align-items: center; flex: none }
 .invite-box .achip { margin: 0 }
+
+/* הערה מסשן: באיזה סשן ובאיזו דקה נכתבה */
+.note-at { display: block; margin-top: 2px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+
+/* כותרת סשן שאפשר לערוך בלחיצה */
+.stitle { display: inline-block; max-width: 100%; margin-inline-start: 8px; padding: 2px 6px; border: 1px dashed transparent; border-radius: 6px; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: text; overflow-wrap: anywhere; }
+.stitle:hover, .stitle:focus-visible { border-color: var(--line2); }
+.stitle.empty { color: var(--mute); font-weight: 400; font-size: .92em; }
+.stitle.empty:hover { color: var(--gold); }
+.stitle-in { margin-inline-start: 8px; min-width: 200px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--gold); border-radius: 6px; background: var(--panel2); color: inherit; font: inherit; }
+td > .stitle, td > .stitle-in { margin-inline-start: 0; }
+.recinfo .desk-title { display: block; margin: 2px 0 2px; font-size: 14px; }
+.recinfo .stitle.desk-title { padding-inline: 0; }
+
+/* צבעי הדמות בטופס לקוח */
+.ac-box { display: flex; gap: 14px; align-items: center; padding: 10px; border: 1px solid var(--line2); border-radius: 14px; background: var(--panel2); }
+.ac-prev { width: 112px; height: 112px; flex: none; border-radius: 14px; overflow: hidden; display: grid; place-items: end center; }
+.ac-prev img { display: block; }
+.ac-rows { display: grid; gap: 10px; min-width: 0; }
+.ac-row { display: grid; gap: 6px; }
+.ac-label { font-size: 13px; color: var(--mute); }
+.ac-sw { display: flex; flex-wrap: wrap; gap: 6px; }
+.ac-dot { position: relative; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--line2); cursor: pointer; transition: transform .15s ease-out; }
+.ac-dot:hover { transform: scale(1.1); }
+.ac-dot.on { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.ac-dot:focus-visible, .ac-custom:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ac-custom { display: grid; place-items: center; background: conic-gradient(from 0deg, #e5484d, #ffc53d, #46a758, #0090ff, #8e4ec6, #e5484d); color: #fff; font-weight: 700; overflow: hidden; }
+.ac-custom span { text-shadow: 0 0 3px #000; }
+.ac-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }

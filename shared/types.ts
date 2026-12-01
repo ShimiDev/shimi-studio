@@ -127,6 +127,7 @@ export interface TimeEntry {
   charge_id: string | null
   notes: string | null
   track_id?: string | null
+  title?: string | null   // כותרת הסשן: "ווקאל לשיר 3"
 }
 
 /** השעון שרץ עכשיו, עם שם הלקוח לנוחות */
@@ -230,6 +231,10 @@ export interface Note {
   time_entry_id: string | null
   text: string
   created_at: string
+  at_seconds?: number | null      // באיזו שנייה של הסשן נכתבה
+  entry_kind?: string | null      // סוג הסשן (הקלטה, עריכה, מיקס)
+  entry_title?: string | null     // כותרת הסשן
+  entry_started_at?: string | null
 }
 
 export interface Settings {
