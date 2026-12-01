@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
-import type { AppEnv } from '../env'
+import type { AppEnv, Env } from '../env'
+import { pushCustomer } from '../lib/sumit'
 import { all, first, run, uid, must, nowIso, fail } from '../lib/db'
 import { body, str, oneOf, int, color, bool, num } from '../lib/validate'
 import { israelDayRange } from '../../shared/time'
@@ -122,8 +123,15 @@ clients.post('/', async c => {
   if (projectTitle) {
     await run(c.env.DB, `INSERT INTO projects (id, client_id, title) VALUES (?,?,?)`, uid(), id, projectTitle)
   }
-  return c.json(await first<Client>(c.env.DB, `SELECT * FROM clients WHERE id = ?`, id), 201)
+  const sumit_error = await syncToSumit(c.env, id)
+  return c.json({ ...(await first<Client>(c.env.DB, `SELECT * FROM clients WHERE id = ?`, id)), sumit_error }, 201)
 })
+
+/** הלקוח נפתח או מתעדכן גם בסאמיט. כישלון לא עוצר את השמירה במערכת: מחזירים הודעה להצגה */
+async function syncToSumit(env: Env, id: string): Promise<string | null> {
+  try { await pushCustomer(env, id); return null }
+  catch (e) { console.error('sumit push', e); return e instanceof Error ? e.message : 'סאמיט לא עודכן' }
+}
 
 clients.patch('/:id', async c => {
   const id = c.req.param('id')
@@ -141,7 +149,9 @@ clients.patch('/:id', async c => {
   if ('archived' in b) { sets.push('archived_at = ?'); vals.push(bool(b, 'archived') ? nowIso() : null) }
   if (!sets.length) fail(400, 'אין מה לעדכן')
   await run(c.env.DB, `UPDATE clients SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
-  return c.json(await first<Client>(c.env.DB, `SELECT * FROM clients WHERE id = ?`, id))
+  // שם, טלפון או מייל השתנו: מעדכנים גם בסאמיט
+  const sumit_error = ['name', 'phone', 'email'].some(k => k in b) ? await syncToSumit(c.env, id) : null
+  return c.json({ ...(await first<Client>(c.env.DB, `SELECT * FROM clients WHERE id = ?`, id)), sumit_error })
 })
 
 // ---------- לוגו ----------

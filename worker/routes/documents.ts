@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import type { AppEnv, Env } from '../env'
 import { all, first, run, uid, must, fail, nowIso } from '../lib/db'
 import { body, str, int, num, oneOf, bool } from '../lib/validate'
-import { sumit, sumitPdf, sumitPayment, SUMIT_TYPE, SYNC_TYPES, ymd, agorot } from '../lib/sumit'
+import { sumit, sumitPdf, sumitPayment, pushCustomer, SUMIT_TYPE, SYNC_TYPES, ymd, agorot } from '../lib/sumit'
 import { israelDate, addDays } from '../../shared/time'
 import type { Client, Doc, DocLine } from '../../shared/types'
 
@@ -172,6 +172,10 @@ documents.post('/', async c => {
   const send = bool(b, 'send_email')
   if (send && !email) fail(400, 'אין כתובת מייל ללקוח')
 
+  // לקוח שעוד לא בסאמיט נפתח שם קודם, עם המייל והטלפון שלו, כדי שהמסמך יישלח לכתובת שבכרטיס
+  if (!client.sumit_customer_id) {
+    try { client.sumit_customer_id = await pushCustomer(c.env, client.id) } catch (e) { console.error('sumit push', e) }
+  }
   const customer = client.sumit_customer_id
     ? { ID: client.sumit_customer_id, Name: client.name, SearchMode: 0 }
     : { Name: client.name, Phone: client.phone, EmailAddress: client.email, ExternalIdentifier: client.id, SearchMode: 0 }

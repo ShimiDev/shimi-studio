@@ -163,7 +163,12 @@ async function receiptLinesFor(d: Doc): Promise<DocLineInput[]> {
   return [{ description: d.description || `לפי דרישת תשלום מס׳ ${d.number ?? ''}`, quantity: 1, unit_price: d.amount }]
 }
 
-export function DocTable({ docs, showClient = true, empty = 'אין מסמכים.' }: { docs: Doc[] | null; showClient?: boolean; empty?: string }) {
+/** סכום חיוב בכרטסת: דרישת תשלום פעילה, או קבלת זיכוי שמחזירה תשלום */
+const docDebit = (d: Doc) => d.is_draft || d.cancelled_at ? 0 : d.sumit_type === 13 ? d.amount : 0
+/** סכום תשלום בכרטסת: קבלה (פחות זיכוי) */
+const docCredit = (d: Doc) => docIncome(d)
+
+export function DocTable({ docs, showClient = true, empty = 'אין מסמכים.', ledger = false }: { docs: Doc[] | null; showClient?: boolean; empty?: string; ledger?: boolean }) {
   const { bump, toast, fail, go } = useStore()
   const [receipt, setReceipt] = useState<{ doc: Doc; lines: DocLineInput[] } | null>(null)
   const [assign, setAssign] = useState<Doc | null>(null)
@@ -173,7 +178,7 @@ export function DocTable({ docs, showClient = true, empty = 'אין מסמכים
   return (
     <>
       <table className="list docs">
-        <thead><tr><th>תאריך</th><th>מסמך</th>{showClient && <th>לקוח</th>}<th>פרויקט</th><th>סכום</th><th>מצב</th><th /></tr></thead>
+        <thead><tr><th>תאריך</th><th>מסמך</th>{showClient && <th>לקוח</th>}<th>פרויקט</th>{ledger ? <><th>חיוב (דרישה)</th><th>תשלום (קבלה)</th></> : <th>סכום</th>}<th>מצב</th><th /></tr></thead>
         <tbody>{docs.map(d => {
           const inc = docIncome(d)
           const st = docStatus(d)
@@ -186,7 +191,10 @@ export function DocTable({ docs, showClient = true, empty = 'אין מסמכים
                 ? <button className="linkish" type="button" onClick={() => go({ page: 'client', clientId: d.client_id! })}>{d.client_name}</button>
                 : <span className="mute">{d.customer_name ?? '—'}</span>}</td>}
               <td>{d.project_id ? <button className="linkish" type="button" onClick={() => go({ page: 'project', projectId: d.project_id! })}>{d.project_title}</button> : ''}</td>
-              <td className={`amt${inc < 0 ? ' neg' : ''}`}>{inc < 0 ? '−' : ''}{money(d.amount)}</td>
+              {ledger ? <>
+                <td className="amt">{docDebit(d) ? money(docDebit(d)) : d.sumit_type === 12 ? <span className="mute">{money(d.amount)}</span> : ''}</td>
+                <td className={`amt${inc < 0 ? ' neg' : ''}`}>{inc ? `${inc < 0 ? '−' : ''}${money(Math.abs(inc))}` : ''}</td>
+              </> : <td className={`amt${inc < 0 ? ' neg' : ''}`}>{inc < 0 ? '−' : ''}{money(d.amount)}</td>}
               <td>{st && <span className={`pill${docOpen(d) ? ' warn' : ''}`}>{st}</span>}</td>
               <td className="nowrap">
                 {d.sumit_id && <a className="btn small ghost" href={`/api/documents/${d.id}/pdf`} target="_blank" rel="noopener">PDF</a>}
@@ -209,6 +217,12 @@ export function DocTable({ docs, showClient = true, empty = 'אין מסמכים
             </tr>
           )
         })}</tbody>
+        {ledger && <tfoot><tr>
+          <td colSpan={showClient ? 4 : 3}><b>סה״כ</b></td>
+          <td className="amt"><b>{money(docs.reduce((t, d) => t + docDebit(d), 0))}</b></td>
+          <td className="amt"><b>{money(docs.reduce((t, d) => t + docCredit(d), 0))}</b></td>
+          <td colSpan={2} />
+        </tr></tfoot>}
       </table>
       {receipt && <DocumentForm clientId={receipt.doc.client_id} projectId={receipt.doc.project_id} requestId={receipt.doc.id} lines={receipt.lines}
         description={receipt.doc.number ? `על דרישת תשלום מס׳ ${receipt.doc.number}` : undefined} onClose={() => setReceipt(null)} />}
@@ -539,7 +553,7 @@ function WorkReportSheet({ report: r, round, withSessions, withDocs, onClose }: 
                 <tbody>{docs.map(d => <tr key={d.id}><td>{ymdShow(d.doc_date)}</td><td>{DOC_TYPES[d.sumit_type]}</td><td className="num">{d.number ?? ''}</td>
                   <td className="amt">{docIncome(d) < 0 ? '−' : ''}{money(d.amount)}</td><td>{docStatus(d)}</td></tr>)}</tbody></table>
             ) : <p className="mute">אין מסמכים בתקופה הזו.</p>}
-            <div className="report-totals"><div><small>שולם (קבלות)</small><b>{money(paid)}</b></div>{open > 0 && <div><small>דרישות פתוחות</small><b>{money(open)}</b></div>}</div>
+            <div className="report-totals"><div><small>שולם (קבלות)</small><b>{money(paid)}</b></div>{open > 0 && <div><small>פתוח לתשלום</small><b>{money(open)}</b></div>}</div>
           </section>
         )}
       </article>
@@ -551,8 +565,14 @@ function WorkReportSheet({ report: r, round, withSessions, withDocs, onClose }: 
 // ---------------- כרטסת לקוח ----------------
 
 /** לשונית הכספים בכרטיס הלקוח: סיכום, כל המסמכים, הפקת מסמך ודוח עבודה */
-export function ClientFinance({ clientId, projectId }: { clientId: string; projectId?: string | null }) {
+export function ClientFinance({ clientId, projectId, sumitId }: { clientId: string; projectId?: string | null; sumitId?: number | null }) {
+  const { bump, toast, fail } = useStore()
   const [project, setProject] = useState(projectId ?? '')
+  const [busy, setBusy] = useState(false)
+  const sumitAct = async (path: string, ok: string) => {
+    setBusy(true)
+    try { await api.post(path); bump(); toast(ok) } catch (e) { fail(e) } finally { setBusy(false) }
+  }
   const q = `client_id=${clientId}${project ? `&project_id=${project}` : ''}`
   const docs = useData<Doc[]>(`/documents?${q}`)
   const projects = useProjects()
@@ -566,16 +586,21 @@ export function ClientFinance({ clientId, projectId }: { clientId: string; proje
     <div className="client-fin">
       <div className="ctools">
         {pItems.length > 0 && !projectId && <div style={{ minWidth: 220 }}><Combo items={pItems} value={project} none="כל הפרויקטים" ariaLabel="סינון לפי פרויקט" onChange={setProject} /></div>}
+        {sumitId !== undefined && (sumitId
+          ? <span className="pill ok" title="הלקוח מחובר לסאמיט. מסמכים חדשים ושינויים בפרטים מסתנכרנים">מחובר לסאמיט · {sumitId}</span>
+          : <button className="btn small" type="button" disabled={busy} onClick={() => sumitAct(`/sumit/customers/push/${clientId}`, 'הלקוח נפתח בסאמיט')}>פתיחת הלקוח בסאמיט</button>)}
         <span className="spacer" />
+        <button className="btn ghost" type="button" disabled={busy} onClick={() => sumitAct('/sumit/sync', 'סונכרן מסאמיט')}>סנכרון מסאמיט</button>
         <button className="btn" type="button" onClick={() => setDialog('report')}>דוח עבודה</button>
-        <button className="btn primary" type="button" onClick={() => setDialog('doc')}>+ מסמך</button>
+        <button className="btn primary" type="button" onClick={() => setDialog('doc')}>+ הפקת מסמך</button>
       </div>
       <div className="stats">
+        <div className="stat"><small>נדרש (דרישות תשלום)</small><b>{money(list.reduce((t, d) => t + docDebit(d), 0))}</b></div>
         <div className="stat gold"><small>שולם (קבלות)</small><b>{money(paid)}</b></div>
-        <div className="stat"><small>דרישות פתוחות</small><b>{money(open.reduce((t, d) => t + d.amount, 0))}</b>{open.length > 0 && <span className="mute">{open.length} דרישות</span>}</div>
+        <div className="stat"><small>פתוח לתשלום</small><b>{money(open.reduce((t, d) => t + d.amount, 0))}</b>{open.length > 0 && <span className="mute">{open.length} דרישות</span>}</div>
         <div className="stat"><small>הצעות מחיר</small><b>{quotes.length}</b></div>
       </div>
-      <DocTable docs={docs.data} showClient={false} empty="עוד אין מסמכים ללקוח הזה." />
+      <DocTable docs={docs.data} showClient={false} ledger empty="עוד אין מסמכים ללקוח הזה. מסמכים מסאמיט מופיעים כאן אחרי ייבוא הלקוחות והמסמכים בהגדרות." />
       {dialog === 'doc' && <DocumentForm clientId={clientId} projectId={project || null} onClose={() => setDialog(null)} />}
       {dialog === 'report' && <WorkReportDialog clientId={clientId} projectId={project || null} onClose={() => setDialog(null)} />}
     </div>

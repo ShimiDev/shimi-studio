@@ -85,3 +85,42 @@ export async function sumitPdf(env: Env, documentId: number): Promise<Response> 
 export const ymd = (s: string | null | undefined) => (s ? s.slice(0, 10) : null)
 /** שקלים (מספר עשרוני) → אגורות */
 export const agorot = (n: number | null | undefined) => Math.round((n ?? 0) * 100)
+
+const phoneDigits = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '').replace(/^972/, '0')
+
+/** מעדכן את הלקוח בסאמיט, ופותח אותו שם אם הוא עוד לא קיים.
+ *  לפני פתיחה בודקים אם לקוח עם אותו מייל או טלפון כבר יובא מסאמיט, כדי לא לפתוח כפילות.
+ *  מחזיר את מספר הלקוח בסאמיט, או null כשסאמיט לא מחובר */
+export async function pushCustomer(env: Env, clientId: string): Promise<number | null> {
+  if (!sumitConfigured(env)) return null
+  const db = env.DB
+  const c = await db.prepare(`SELECT id, name, phone, email, sumit_customer_id FROM clients WHERE id = ?`).bind(clientId)
+    .first<{ id: string; name: string; phone: string | null; email: string | null; sumit_customer_id: number | null }>()
+  if (!c) return null
+  let sid = c.sumit_customer_id
+  if (!sid) {
+    // לקוח מסאמיט שעוד לא חובר, עם אותו מייל או טלפון
+    const p = phoneDigits(c.phone)
+    const staged = await db.prepare(`SELECT sumit_id, phone, email FROM sumit_customers WHERE status IN ('pending','skipped')
+      AND sumit_id NOT IN (SELECT sumit_customer_id FROM clients WHERE sumit_customer_id IS NOT NULL)`).all<{ sumit_id: number; phone: string | null; email: string | null }>()
+    const m = (staged.results ?? []).find(s =>
+      (c.email && s.email && s.email.toLowerCase().trim() === c.email.toLowerCase().trim()) || (p.length >= 9 && phoneDigits(s.phone) === p))
+    if (m) sid = m.sumit_id
+  }
+  const Details = { Name: c.name, Phone: c.phone ?? null, EmailAddress: c.email ?? null, ExternalIdentifier: c.id }
+  if (sid) {
+    await sumit(env, '/accounting/customers/update/', { Details: { ...Details, ID: sid } })
+  } else {
+    const r = await sumit<{ CustomerID: number }>(env, '/accounting/customers/create/', { Details })
+    sid = r.CustomerID
+  }
+  if (sid && sid !== c.sumit_customer_id) {
+    await db.batch([
+      db.prepare(`UPDATE clients SET sumit_customer_id = ? WHERE id = ?`).bind(sid, c.id),
+      db.prepare(`INSERT INTO sumit_customers (sumit_id, name, phone, email, status, client_id) VALUES (?1, ?2, ?3, ?4, 'linked', ?5)
+        ON CONFLICT(sumit_id) DO UPDATE SET status = 'linked', client_id = ?5`).bind(sid, c.name, c.phone, c.email, c.id),
+      db.prepare(`UPDATE documents SET client_id = ? WHERE client_id IS NULL AND sumit_customer_id = ?`).bind(c.id, sid),
+    ])
+  }
+  return sid
+}
