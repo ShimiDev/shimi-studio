@@ -106,12 +106,14 @@ export function ClientPage({ clientId }: { clientId: string }) {
           : img && <img className="cp-ava" src={img} alt="" style={{ background: avaBg(c) }} />}
         <div className="cp-id">
           <h1>{c.name}{c.archived_at && <span className="pill" style={{ marginInlineStart: 8 }}>בארכיון</span>}</h1>
-          <div className="mute">{[CLIENT_KINDS[c.kind], activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
+          <div className="mute">{[(c.type_label ?? CLIENT_KINDS[c.kind]), activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
           <div className="cp-contact">
             {c.phone && <a className="icon-btn" href={`tel:${c.phone}`} aria-label={`חיוג ל-${c.phone}`} title={c.phone}>{Ico.phone}</a>}
             {c.phone && <a className="icon-btn" href={waLink(c.phone)} target="_blank" rel="noopener noreferrer" aria-label="וואטסאפ" title="וואטסאפ">{Ico.wa}</a>}
             {c.email && <a className="icon-btn" href={`mailto:${c.email}`} aria-label={`מייל ל-${c.email}`} title={c.email}>{Ico.mail}</a>}
-            {c.phone && <span className="mute num" dir="ltr">{c.phone}</span>}
+            {c.phone && <a className="cp-link num" dir="ltr" href={`tel:${c.phone}`}>{c.phone}</a>}
+            {c.email && <a className="cp-link" dir="ltr" href={`mailto:${c.email}`}>{c.email}</a>}
+            {!c.phone && !c.email && <button className="btn small ghost" type="button" onClick={() => setDialog('edit')}>+ טלפון ומייל</button>}
           </div>
         </div>
         <div className="cp-actions">

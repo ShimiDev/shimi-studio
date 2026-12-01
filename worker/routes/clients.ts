@@ -41,7 +41,8 @@ SELECT c.*,
   (SELECT title FROM projects WHERE client_id = c.id AND status = 'active'
      ORDER BY created_at DESC LIMIT 1)                                                 AS project_title,
   (SELECT COUNT(*) FROM projects WHERE client_id = c.id AND status = 'active')         AS active_projects,
-  (SELECT group_concat(title, ' ') FROM projects WHERE client_id = c.id)               AS project_titles
+  (SELECT group_concat(title, ' ') FROM projects WHERE client_id = c.id)               AS project_titles,
+  (SELECT label FROM client_types WHERE id = c.type_id)                                AS type_label
 FROM clients c`
 
 export const clients = new Hono<AppEnv>()
@@ -80,12 +81,20 @@ clients.get('/:id', async c => {
   return c.json({ client, projects, time, charges, payments, appointments: appts, all_appointments: allAppts, totals, notes, tasks })
 })
 
+/** סוג הלקוח: type_id מהרשימה. העמודה הישנה kind מתעדכנת לסוג המקביל, או "אחר" לסוג חדש */
+async function typeFields(db: D1Database, b: Record<string, unknown>, partial: boolean) {
+  if (!('type_id' in b) && partial) return {}
+  let type_id = str(b, 'type_id', { max: 64 })
+  if (!type_id && !partial && b.kind != null) type_id = oneOf(b, 'kind', KINDS)
+  if (!type_id) return partial ? { type_id: null } : { type_id: 'artist', kind: 'artist' }
+  must(await first(db, `SELECT id FROM client_types WHERE id = ?`, type_id), 'סוג הלקוח לא נמצא')
+  return { type_id, kind: (KINDS as readonly string[]).includes(type_id) ? type_id : 'other' }
+}
+
 function clientFields(b: Record<string, unknown>, partial: boolean) {
   const name = str(b, 'name', { required: !partial, max: 120 })
-  const kind = b.kind != null || !partial ? oneOf(b, 'kind', KINDS, 'artist') : undefined
   return {
     name,
-    kind,
     is_group: b.is_group != null ? (bool(b, 'is_group') ? 1 : 0) : undefined,
     phone: str(b, 'phone', { max: 40 }),
     email: str(b, 'email', { max: 200 }),
@@ -99,13 +108,14 @@ function clientFields(b: Record<string, unknown>, partial: boolean) {
 clients.post('/', async c => {
   const b = await body(c.req.raw)
   const f = clientFields(b, false)
+  const t = await typeFields(c.env.DB, b, false)
   const [ca, cb] = colorsFromName(f.name!)
-  const groupDefault = f.kind === 'band' || f.kind === 'choir' ? 1 : 0
+  const groupDefault = (await first<{ is_group: number }>(c.env.DB, `SELECT is_group FROM client_types WHERE id = ?`, t.type_id))?.is_group ? 1 : 0
   const id = uid()
   await run(c.env.DB,
-    `INSERT INTO clients (id, name, kind, is_group, phone, email, color_a, color_b, hourly_rate, notes)
-     VALUES (?,?,?,?,?,?,?,?,?,?)`,
-    id, f.name, f.kind, f.is_group ?? groupDefault, f.phone, f.email, f.color_a ?? ca, f.color_b ?? cb, f.hourly_rate, f.notes)
+    `INSERT INTO clients (id, name, kind, type_id, is_group, phone, email, color_a, color_b, hourly_rate, notes)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    id, f.name, t.kind, t.type_id, f.is_group ?? groupDefault, f.phone, f.email, f.color_a ?? ca, f.color_b ?? cb, f.hourly_rate, f.notes)
   // אפשר לפתוח פרויקט ראשון יחד עם הלקוח
   const projectTitle = str(b, 'project_title', { max: 160 })
   if (projectTitle) {
@@ -118,12 +128,12 @@ clients.patch('/:id', async c => {
   const id = c.req.param('id')
   must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, id), 'הלקוח לא נמצא')
   const b = await body(c.req.raw)
-  const f = clientFields(b, true)
+  const f = { ...clientFields(b, true), ...(await typeFields(c.env.DB, b, true)) }
   // מעדכנים רק שדות שנשלחו. "שדה ריק" נשלח כ-null ומנקה את הערך
   const sets: string[] = []
   const vals: unknown[] = []
   for (const [k, v] of Object.entries(f)) {
-    if (!(k in b)) continue
+    if (!(k in b) && k !== 'kind') continue
     if ((k === 'name' || k === 'color_a' || k === 'color_b' || k === 'kind') && v == null) continue
     sets.push(`${k} = ?`); vals.push(v)
   }
@@ -171,6 +181,11 @@ clients.delete('/:id/logo', async c => {
 
 // ---------- פרויקטים ----------
 export const projects = new Hono<AppEnv>()
+
+/** כל הפרויקטים הפתוחים (של לקוחות פעילים), לבחירה מהירה בטופס התור */
+projects.get('/', async c => c.json(await all<Project & { client_name: string }>(c.env.DB,
+  `SELECT p.*, c.name AS client_name FROM projects p JOIN clients c ON c.id = p.client_id
+   WHERE p.status = 'active' AND c.archived_at IS NULL ORDER BY p.created_at DESC LIMIT 500`)))
 
 /** סיכום פרויקט: כל הסשנים, שעות לפי סוג עבודה, שווי לפי שיטת התמחור, חיובים ותשלומים */
 projects.get('/:id', async c => {
