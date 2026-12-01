@@ -145,6 +145,7 @@ export interface TimeEntry {
 export interface RunningClock extends TimeEntry {
   client_name: string | null
   project_title: string | null
+  track_title?: string | null
   color_a: string | null
   color_b: string | null
   is_group: 0 | 1 | null
