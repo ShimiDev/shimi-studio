@@ -707,3 +707,16 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .track-prog { font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; color: var(--mute) }
 .track-prog.ok { color: var(--ok); font-weight: 600 }
 .track.is-done .track-title { color: var(--mute) }
+
+/* שלושה לחצני שעון בשולחן: הקלטה, עריכה, מיקס */
+.kbtns { display: flex; gap: 12px; align-items: center; flex: 0 0 auto }
+.kbtn { width: 78px; height: 78px; border-radius: 50%; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; cursor: pointer; transition: transform .15s ease-out, box-shadow .2s; letter-spacing: 0 }
+.kbtn b { font-size: 14px; font-weight: 800; line-height: 1 }
+.kbtn:hover { transform: scale(1.04) }
+.kbtn:active { transform: scale(.97) }
+.kbtn:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px }
+.kdot { width: 10px; height: 10px; border-radius: 50%; background: currentColor }
+.kstop { width: 12px; height: 12px; border-radius: 2px; background: currentColor }
+.kbtn.work { border: 4px solid #0c0b0d; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--kc) 30%, #2a2730), #141217 70%); box-shadow: 0 0 0 2px color-mix(in srgb, var(--kc) 55%, transparent); color: var(--kc) }
+.kbtn.work.on { background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--kc) 70%, #fff), var(--kc) 65%); color: #0b0a0c; box-shadow: 0 0 0 2px var(--kc), 0 0 26px color-mix(in srgb, var(--kc) 60%, transparent); animation: pulse 1.6s ease-in-out infinite }
+@media (prefers-reduced-motion: reduce) { .kbtn.work.on, .app.rec .recbtn { animation: none } }
