@@ -1,9 +1,9 @@
-// נקודת הכניסה של ה-Worker. כל מה שמתחת ל-/api עובר בדיקת כניסה,
+// נקודת הכניסה של ה-Worker. כל מה שמתחת ל-/api (חוץ מ-/api/auth) דורש כניסה עם סיסמה,
 // וכל השאר (האתר עצמו) מוגש מקבצים סטטיים על ידי Cloudflare.
 import { Hono } from 'hono'
 import { HTTPException } from 'hono/http-exception'
 import type { AppEnv } from './env'
-import { requireAccess } from './lib/auth'
+import { requireLogin, authRoutes } from './lib/auth'
 import { clients, projects } from './routes/clients'
 import { clock, time } from './routes/clock'
 import { charges, payments, expenses } from './routes/money'
@@ -25,11 +25,12 @@ import type { Env } from './env'
 
 const app = new Hono<AppEnv>().basePath('/api')
 
-app.use('*', requireAccess)
+app.use('*', requireLogin)
 // הנתונים פרטיים: לא שומרים אותם בשום מטמון בדרך
 app.use('*', async (c, next) => { await next(); if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store') })
 
 app.get('/health', c => c.json({ ok: true }))
+app.route('/auth', authRoutes)
 app.route('/clients', clients)
 app.route('/projects', projects)
 app.route('/clock', clock)

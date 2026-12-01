@@ -1,8 +1,11 @@
 export interface Env {
   DB: D1Database
   ASSETS: Fetcher
-  ACCESS_TEAM_DOMAIN: string
-  ACCESS_AUD: string
+  /** Cloudflare Access: משמש רק כדי לאשר את הגדרת הסיסמה הראשונה בזמן ש-Access עדיין פעיל */
+  ACCESS_TEAM_DOMAIN?: string
+  ACCESS_AUD?: string
+  /** רשות (Secret): קוד חד־פעמי להגדרת סיסמה ראשונה כש-Access כבר כבוי, למשל אחרי איפוס */
+  SETUP_CODE?: string
   /** רק ב-.dev.vars המקומי. אף פעם לא מוגדר בפרודקשן */
   DEV_BYPASS_AUTH?: string
   /** שליחת מייל דרך תיבת הדואר של שימי. מוגדרים כ-Secrets בלוח של Cloudflare */
