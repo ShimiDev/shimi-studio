@@ -8,7 +8,7 @@ import { WorkMenu, ActionMenu } from '../components/WorkMenu'
 import { QuickNote } from '../components/QuickNote'
 import { PaymentForm, ChargeForm, ChargeEditForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm } from '../components/Forms'
 import { SessionTitle } from '../components/SessionTitle'
-import { ClientFinance } from '../components/Finance'
+import { ClientFinance, DocumentForm } from '../components/Finance'
 import { DeleteClient } from '../components/DangerDelete'
 import { entrySeconds } from '../../../shared/time'
 import {
@@ -29,7 +29,7 @@ export interface ClientDetail {
   tasks: Reminder[]
 }
 type Tab = 'notes' | 'appts' | 'time' | 'ledger' | 'money'
-type Dialog = null | 'pay' | 'charge' | 'appt' | 'time' | 'edit' | 'project' | 'reminder' | 'delete'
+type Dialog = null | 'pay' | 'charge' | 'appt' | 'time' | 'edit' | 'project' | 'reminder' | 'doc' | 'delete'
 
 /** מספר ישראלי → קישור וואטסאפ */
 const waLink = (phone: string) => { const d = phone.replace(/\D/g, ''); return `https://wa.me/${d.startsWith('0') ? '972' + d.slice(1) : d}` }
@@ -94,6 +94,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
   const owes = c.balance > 0
 
   const more: [string, () => void][] = [
+    ['הפקת מסמך (הצעה, דרישה, קבלה)', () => setDialog('doc')],
     ['חיוב חדש', () => setDialog('charge')],
     ...(owes ? [] : [['רישום תשלום', () => setDialog('pay')] as [string, () => void]]),
     ['פרויקט חדש', () => setDialog('project')],
@@ -104,7 +105,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
   ]
   const openTasks = d.tasks.filter(t => !t.done_at)
   const doneTasks = d.tasks.filter(t => t.done_at)
-  const tabs: [Tab, string, number][] = [['notes', 'הערות ומשימות', d.notes.length + openTasks.length], ['appts', 'תורים', d.all_appointments.length], ['time', 'סשנים', d.time.length], ['ledger', 'חשבון', ledger.length], ['money', 'כספים', 0]]
+  const tabs: [Tab, string, number][] = [['notes', 'הערות ומשימות', d.notes.length + openTasks.length], ['appts', 'תורים', d.all_appointments.length], ['time', 'סשנים', d.time.length], ['ledger', 'חשבון', ledger.length], ['money', 'כרטסת', 0]]
 
   return (
     <div className="cp">
@@ -226,7 +227,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
           </div>)}
         </div> : <div className="empty">עוד לא נרשמו סשנים.</div>)}
 
-        {tab === 'money' && <ClientFinance clientId={c.id} />}
+        {tab === 'money' && <ClientFinance clientId={c.id} sumitId={c.sumit_customer_id ?? null} />}
         {tab === 'ledger' && (ledger.length ? <div className="cp-rows">
           {ledger.map(r => <div key={r.id} className="cp-row">
             <span className="nowrap mute">{date(r.at)}</span>
@@ -242,6 +243,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
       {noteEl && <QuickNote anchor={noteEl} clientId={c.id} entryId={null} title={`הערה על ${c.name}`} onClose={() => setNoteEl(null)} />}
       {moreEl && <ActionMenu anchor={moreEl} items={more} onClose={() => setMoreEl(null)} />}
       {dialog === 'pay' && <PaymentForm clientId={c.id} onClose={() => setDialog(null)} />}
+      {dialog === 'doc' && <DocumentForm clientId={c.id} onClose={() => setDialog(null)} />}
       {dialog === 'charge' && <ChargeForm clientId={c.id} onClose={() => setDialog(null)} />}
       {dialog === 'appt' && <AppointmentForm clientId={c.id} onClose={() => setDialog(null)} />}
       {dialog === 'time' && <ManualTimeForm clientId={c.id} onClose={() => setDialog(null)} />}

@@ -235,7 +235,8 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
         c.logo_at = r.logo_at
       } catch (e) { logoFailed = true; toast(`הפרטים נשמרו, אבל הלוגו לא: ${e instanceof ApiError ? e.message : 'משהו השתבש'}`, true) }
     }
-    bump(); if (!logoFailed) toast(client ? 'נשמר' : `${c.name} נוסף/ה`); onSaved?.(c); onClose()
+    if (c.sumit_error) toast(`נשמר במערכת, אבל סאמיט לא עודכן: ${c.sumit_error}`, true)
+    bump(); if (!logoFailed && !c.sumit_error) toast(client ? 'נשמר' : `${c.name} נוסף/ה`); onSaved?.(c); onClose()
   })
   const archive = () => f.run(async () => {
     await api.patch(`/clients/${client!.id}`, { archived: !client!.archived_at })

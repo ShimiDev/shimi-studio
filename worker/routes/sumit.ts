@@ -4,7 +4,7 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../env'
 import { all, first, uid, fail, nowIso } from '../lib/db'
 import { body, int, str } from '../lib/validate'
-import { sumit, sumitConfigured } from '../lib/sumit'
+import { sumit, sumitConfigured, pushCustomer } from '../lib/sumit'
 import { syncDocsPage, syncExpensesPage, syncRecent } from './documents'
 import type { SumitCustomerRow } from '../../shared/types'
 
@@ -147,6 +147,12 @@ sumitRoutes.post('/documents/fetch', async c => {
 sumitRoutes.post('/expenses/fetch', async c => {
   const b = await body(c.req.raw)
   return c.json(await syncExpensesPage(c.env, { start: int(b, 'start', { min: 0 }) ?? 0, size: 150 }))
+})
+
+/** פתיחה או עדכון של לקוח אחד בסאמיט (כפתור בכרטיס הלקוח) */
+sumitRoutes.post('/customers/push/:clientId', async c => {
+  if (!sumitConfigured(c.env)) fail(409, 'סאמיט עוד לא מחובר')
+  return c.json({ sumit_customer_id: await pushCustomer(c.env, c.req.param('clientId')) })
 })
 
 /** סנכרון עכשיו (מה שהשתנה ב-45 הימים האחרונים) */
