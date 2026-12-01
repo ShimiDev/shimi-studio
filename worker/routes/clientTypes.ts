@@ -39,3 +39,14 @@ clientTypes.patch('/:id', async c => {
   await run(c.env.DB, `UPDATE client_types SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
   return c.json(await first<ClientType>(c.env.DB, `SELECT * FROM client_types WHERE id = ?`, id))
 })
+
+/** מחיקת סוג לקוח: הלקוחות מהסוג הזה נשארים, בלי סוג */
+clientTypes.delete('/:id', async c => {
+  const id = c.req.param('id'); const db = c.env.DB
+  must(await first(db, `SELECT id FROM client_types WHERE id = ?`, id), 'הסוג לא נמצא')
+  await db.batch([
+    db.prepare(`UPDATE clients SET type_id = NULL WHERE type_id = ?`).bind(id),
+    db.prepare(`DELETE FROM client_types WHERE id = ?`).bind(id),
+  ])
+  return c.json({ ok: true })
+})

@@ -9,6 +9,7 @@ import { QuickNote } from '../components/QuickNote'
 import { PaymentForm, ChargeForm, ChargeEditForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm } from '../components/Forms'
 import { SessionTitle } from '../components/SessionTitle'
 import { ClientFinance } from '../components/Finance'
+import { DeleteClient } from '../components/DangerDelete'
 import { entrySeconds } from '../../../shared/time'
 import {
   CLIENT_KINDS, PAY_METHODS, PROJECT_STAGES, workKind,
@@ -28,7 +29,7 @@ export interface ClientDetail {
   tasks: Reminder[]
 }
 type Tab = 'notes' | 'appts' | 'time' | 'ledger' | 'money'
-type Dialog = null | 'pay' | 'charge' | 'appt' | 'time' | 'edit' | 'project' | 'reminder'
+type Dialog = null | 'pay' | 'charge' | 'appt' | 'time' | 'edit' | 'project' | 'reminder' | 'delete'
 
 /** מספר ישראלי → קישור וואטסאפ */
 const waLink = (phone: string) => { const d = phone.replace(/\D/g, ''); return `https://wa.me/${d.startsWith('0') ? '972' + d.slice(1) : d}` }
@@ -99,6 +100,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
     ['הוספת שעות ידנית', () => setDialog('time')],
     ['תזכורת על הלקוח', () => setDialog('reminder')],
     ['עריכת פרטים', () => setDialog('edit')],
+    ['מחיקת הלקוח…', () => setDialog('delete')],
   ]
   const openTasks = d.tasks.filter(t => !t.done_at)
   const doneTasks = d.tasks.filter(t => t.done_at)
@@ -245,12 +247,13 @@ export function ClientPage({ clientId }: { clientId: string }) {
       {dialog === 'time' && <ManualTimeForm clientId={c.id} onClose={() => setDialog(null)} />}
       {dialog === 'edit' && <ClientForm client={c as Client} onClose={() => setDialog(null)} />}
       {dialog === 'project' && <ProjectForm clientId={c.id} onClose={() => setDialog(null)} />}
+      {dialog === 'delete' && <DeleteClient client={c} onClose={() => setDialog(null)} />}
       {dialog === 'reminder' && <ReminderForm clientId={c.id} onClose={() => setDialog(null)} />}
       {appt && <AppointmentForm appt={{ ...appt, client_name: c.name, client_email: c.email }} onClose={() => setAppt(null)} />}
       {editing?.charge && <ChargeEditForm charge={editing.charge} onClose={() => setEditing(null)} />}
       {editing?.payment && <PaymentForm payment={editing.payment} onClose={() => setEditing(null)} />}
       {editing?.entry && <ManualTimeForm clientId={c.id} entry={editing.entry} onClose={() => setEditing(null)} />}
-      {project && <ProjectForm clientId={c.id} project={project} onClose={() => setProject(null)} />}
+      {project && <ProjectForm clientId={c.id} project={project} onClose={() => setProject(null)} onDeleted={() => setProject(null)} />}
     </div>
   )
 }

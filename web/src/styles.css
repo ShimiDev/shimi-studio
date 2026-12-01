@@ -756,3 +756,15 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .bill-total b { font-size: 24px; font-family: var(--f-display) }
 .bill-foot .check { margin: 0 }
 .bill-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap }
+
+/* מחיקה עם אישור כפול */
+.danger-del { max-width: 520px }
+.dd-list { margin: 8px 0 12px; padding-inline-start: 20px; line-height: 1.9 }
+.dd-list b { color: var(--fg) }
+.dd-warn { color: var(--danger); font-size: 14px; margin: 10px 0 4px }
+.dd-input { width: 100%; margin: 4px 0 12px }
+.btn.danger.solid { background: var(--danger); color: var(--panel); border-color: var(--danger) }
+.btn.danger.solid:disabled { opacity: .45; cursor: not-allowed }
+.lists2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }
+.lists2 h5 { margin: 0 0 6px; font-size: 14px; color: var(--mute); font-weight: 600 }
+.lists2 .cp-rows { max-height: 320px; overflow: auto }

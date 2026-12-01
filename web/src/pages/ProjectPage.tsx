@@ -8,6 +8,7 @@ import { ActionMenu } from '../components/WorkMenu'
 import { ChargeForm, PaymentForm, ProjectForm, AppointmentForm } from '../components/Forms'
 import { TracksPanel, PeoplePanel } from '../components/Tracks'
 import { SessionTitle } from '../components/SessionTitle'
+import { DeleteProject } from '../components/DangerDelete'
 import { ProductsPanel, BillDialog } from '../components/ProjectBilling'
 import {
   BILLING_MODES, PAY_METHODS, PROJECT_STAGES, workKind, type ProjectStage,
@@ -38,7 +39,7 @@ const hh = (s: number) => (Math.round(s / 36) / 100).toLocaleString('he-IL', { m
 export function ProjectPage({ projectId }: { projectId: string }) {
   const S = useStore()
   const { data: d } = useData<Summary>(`/projects/${projectId}`)
-  const [dialog, setDialog] = useState<null | 'charge' | 'pay' | 'edit' | 'appt' | 'bill' | 'close'>(null)
+  const [dialog, setDialog] = useState<null | 'charge' | 'pay' | 'edit' | 'appt' | 'bill' | 'close' | 'delete'>(null)
   const [book, setBook] = useState<Track | null>(null)
   const [openAppt, setOpenAppt] = useState<Appointment | null>(null)
   const [moreEl, setMoreEl] = useState<HTMLElement | null>(null)
@@ -61,7 +62,12 @@ export function ProjectPage({ projectId }: { projectId: string }) {
     ['רישום תשלום', () => setDialog('pay')],
     ['עריכת פרויקט ותמחור', () => setDialog('edit')],
     ...(Object.keys(PROJECT_STAGES) as ProjectStage[]).filter(s => s !== p.stage).map(s => [s === 'closed' ? 'סגירת הפרויקט…' : `סימון: ${PROJECT_STAGES[s]}`, () => s === 'closed' ? setDialog('close') : setStage(s)] as [string, () => void]),
+    ['מחיקת הפרויקט…', () => setDialog('delete')],
   ]
+  const del = async (path: string, msg: string) => {
+    if (!confirm(msg)) return
+    try { await api.del(path); S.bump(); S.toast('נמחק') } catch (e) { S.fail(e) }
+  }
 
   return (
     <div className="cp pj">
@@ -144,7 +150,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {d.sessions.length > 0 && <section className="panel">
         <h4>כל הסשנים</h4>
         <div className="scroll-x"><table className="list pj-table">
-          <thead><tr><th>תאריך</th><th>סוג</th><th>כותרת</th><th>שעות</th><th>משך</th><th>מצב</th></tr></thead>
+          <thead><tr><th>תאריך</th><th>סוג</th><th>כותרת</th><th>שעות</th><th>משך</th><th>מצב</th><th className="no-print" /></tr></thead>
           <tbody>{d.sessions.map(s => <tr key={s.id}>
             <td className="nowrap">{date(s.started_at)}</td>
             <td><span className="kind-dot" style={{ background: workKind(s.kind).color }} />{workKind(s.kind).label}{s.source === 'manual' ? ' · ידני' : ''}</td>
@@ -152,6 +158,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             <td className="nowrap num">{time(s.started_at)}–{s.ended_at ? time(s.ended_at) : 'עכשיו'}</td>
             <td className="num">{s.seconds != null ? hh(s.seconds) : 'רץ'}</td>
             <td>{!s.ended_at ? <span className="pill">רץ</span> : !hourly ? <span className="mute">במחיר הפרויקט</span> : s.charge_id ? <span className="pill ok">חויב</span> : <span className="pill gold">לא חויב</span>}</td>
+            <td className="no-print">{s.ended_at && !s.charge_id && <button className="btn small ghost" type="button" aria-label="מחיקת הסשן"
+              onClick={() => del(`/time/${s.id}`, 'למחוק את הסשן? ההערות שנרשמו בו יישארו.')}>מחיקה</button>}</td>
           </tr>)}</tbody>
         </table></div>
       </section>}
@@ -163,7 +171,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             ...d.payments.map(x => ({ id: x.id, at: x.paid_at, what: `תשלום · ${PAY_METHODS[x.method]}`, amt: x.amount, pay: true }))]
             .sort((a, b) => a.at.localeCompare(b.at)).map(r => <div key={r.id} className="cp-row">
               <span className="nowrap mute">{date(r.at)}</span><span className="grow">{r.what}</span>
-              <b className={`num ${r.pay ? 'pos' : ''}`}>{r.pay ? '−' : ''}{money(r.amt)}</b></div>)}
+              <b className={`num ${r.pay ? 'pos' : ''}`}>{r.pay ? '−' : ''}{money(r.amt)}</b>
+              <button className="btn small ghost no-print" type="button" aria-label={r.pay ? 'מחיקת התשלום' : 'מחיקת החיוב'}
+                onClick={() => del(r.pay ? `/payments/${r.id}` : `/charges/${r.id}`, r.pay ? 'למחוק את התשלום? (מסמך שהופק בסאמיט לא נמחק)' : 'למחוק את החיוב? השעות והמוצרים שחויבו בו יחזרו להיות פתוחים לחיוב.')}>מחיקה</button></div>)}
         </div>
       </section>}
 
@@ -174,6 +184,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       </section>}
 
       {moreEl && <ActionMenu anchor={moreEl} items={more} onClose={() => setMoreEl(null)} />}
+      {dialog === 'delete' && <DeleteProject project={p} onClose={() => setDialog(null)} />}
       {dialog === 'charge' && <ChargeForm clientId={c.id} projectId={p.id} onClose={() => setDialog(null)} />}
       {dialog === 'pay' && <PaymentForm clientId={c.id} projectId={p.id} onClose={() => setDialog(null)} />}
       {dialog === 'edit' && <ProjectForm clientId={c.id} project={p} onClose={() => setDialog(null)} />}

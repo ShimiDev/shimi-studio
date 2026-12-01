@@ -44,6 +44,15 @@ products.patch('/:id', async c => {
 products.delete('/:id', async c => {
   const id = c.req.param('id')
   const used = await first<{ n: number }>(c.env.DB, `SELECT COUNT(*) AS n FROM charges WHERE product_id = ?`, id)
+  // hard=1: מחיקה לצמיתות גם אם חויב. החיובים שומרים את התיאור והסכום שלהם, רק בלי קישור למחירון
+  if (c.req.query('hard') === '1') {
+    await c.env.DB.batch([
+      c.env.DB.prepare(`UPDATE charges SET product_id = NULL WHERE product_id = ?`).bind(id),
+      c.env.DB.prepare(`UPDATE project_products SET product_id = NULL WHERE product_id = ?`).bind(id),
+      c.env.DB.prepare(`DELETE FROM products WHERE id = ?`).bind(id),
+    ])
+    return c.json({ ok: true, archived: false })
+  }
   if (used?.n) { await run(c.env.DB, `UPDATE products SET active = 0 WHERE id = ?`, id); return c.json({ ok: true, archived: true }) }
   await run(c.env.DB, `DELETE FROM products WHERE id = ?`, id)
   return c.json({ ok: true, archived: false })

@@ -5,6 +5,7 @@ import { ContactPicker } from './Tracks'
 import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { Modal, FormShell } from './Modal'
+import { DeleteClient, DeleteProject } from './DangerDelete'
 import { entrySeconds } from '../../../shared/time'
 import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours, avaBg } from '../format'
 import { avatar } from '../three/overlay'
@@ -240,10 +241,15 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
     await api.patch(`/clients/${client!.id}`, { archived: !client!.archived_at })
     bump(); toast(client!.archived_at ? 'הלקוח חזר לרשימה' : 'הלקוח הועבר לארכיון'); onClose()
   })
+  const [del, setDel] = useState(false)
+  if (del && client) return <DeleteClient client={client} onClose={onClose} />
   return (
     <Modal title={client ? `עריכת ${client.name}` : 'לקוח חדש'} onClose={onClose}>
       <FormShell onSubmit={save} busy={f.busy} error={f.error} onCancel={onClose}
-        extra={client && <button className="btn small danger" type="button" onClick={archive}>{client.archived_at ? 'החזרה מהארכיון' : 'העברה לארכיון'}</button>}>
+        extra={client && <>
+          <button className="btn small danger" type="button" onClick={archive}>{client.archived_at ? 'החזרה מהארכיון' : 'העברה לארכיון'}</button>
+          <button className="btn small danger" type="button" onClick={() => setDel(true)}>מחיקה</button>
+        </>}>
         <label className="field"><span>שם</span><input value={f.v.name} onChange={f.set('name')} autoComplete="off" required /></label>
         <div className="fields2">
           <label className="field"><span>טלפון</span><input type="tel" dir="ltr" autoComplete="off" value={f.v.phone} onChange={f.set('phone')} placeholder="050-0000000" /></label>
@@ -262,7 +268,7 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
 }
 
 // ---------------- פרויקט ----------------
-export function ProjectForm({ clientId, project, onClose }: { clientId: string; project?: Project; onClose(): void }) {
+export function ProjectForm({ clientId, project, onClose, onDeleted }: { clientId: string; project?: Project; onClose(): void; onDeleted?(): void }) {
   const { bump, toast } = useStore()
   const f = useForm({
     title: project?.title ?? '', billing_mode: (project?.billing_mode ?? '') as BillingMode | '',
@@ -287,9 +293,12 @@ export function ProjectForm({ clientId, project, onClose }: { clientId: string; 
     else await api.post('/projects', { ...payload, client_id: clientId })
     bump(); toast('הפרויקט נשמר'); onClose()
   })
+  const [del, setDel] = useState(false)
+  if (del && project) return <DeleteProject project={project} onClose={onClose} onDone={onDeleted} />
   return (
     <Modal title={project ? 'עריכת פרויקט' : 'פרויקט חדש'} onClose={onClose}>
-      <FormShell onSubmit={save} busy={f.busy} error={f.error} onCancel={onClose}>
+      <FormShell onSubmit={save} busy={f.busy} error={f.error} onCancel={onClose}
+        extra={project && <button className="btn small danger" type="button" onClick={() => setDel(true)}>מחיקת הפרויקט</button>}>
         <label className="field"><span>שם הפרויקט</span><input value={f.v.title} onChange={f.set('title')} /></label>
         {basis.length > 0 && (
           <label className="field"><span>תמחור לפי פריט מהמחירון (לא חובה)</span>
