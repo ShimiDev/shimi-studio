@@ -75,10 +75,9 @@ export function fromLocalInput(v: string): string {
   return new Date(guess - o2 * 60000).toISOString()
 }
 
-/** רקע מאחורי הדמות: הלוגו של הלקוח (אם יש) מעל מעבר הצבעים שלו */
-export function avaBg(c: { id: string; color_a: string; color_b: string; logo_at?: string | null }, a = '33', b = '44'): string {
-  const grad = `linear-gradient(160deg, ${c.color_a}${a}, ${c.color_b}${b})`
-  return c.logo_at ? `url("/api/clients/${c.id}/logo?v=${encodeURIComponent(c.logo_at)}") center / cover no-repeat, ${grad}` : grad
+/** רקע מאחורי הדמות: מעבר הצבעים של הלקוח. הלוגו עצמו מודפס על החולצה ומופיע כתג ליד השם */
+export function avaBg(c: { color_a: string; color_b: string }, a = '33', b = '44'): string {
+  return `linear-gradient(160deg, ${c.color_a}${a}, ${c.color_b}${b})`
 }
 
 /** "פרויקט פעיל אחד" / "3 פרויקטים פעילים" / null */

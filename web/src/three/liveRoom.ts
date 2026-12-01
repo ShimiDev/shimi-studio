@@ -1,9 +1,10 @@
 // חדר ההקלטה שרואים מבעד לחלון בחדר הבקרה. נבנה כולו בקוד (בלי קבצי מודל),
 // ומקבל מבחוץ רק שלושה דברים: מי הלקוח, האם יש הקלטה, האם רץ שעון עבודה.
 import * as THREE from 'three'
-import { makeChar, memberColors, idlePose, walkPose, REDUCED, type Char } from './character'
+import { makeChar, memberColors, idlePose, walkPose, applyLogo, REDUCED, type Char } from './character'
+import { logoTex, logoUrl, memberLook, type AvaClient } from './logo'
 
-export interface RoomClient { color_a: string; color_b: string; is_group: number | null }
+export type RoomClient = AvaClient
 export interface LiveRoom {
   /** instant: הלקוח כבר בחדר (חוזרים לחדר הבקרה), אז הוא כבר במקומו ולא נכנס מהדלת */
   setClient(c: RoomClient | null, opts?: { instant?: boolean; rec?: boolean; work?: boolean }): void
@@ -214,7 +215,7 @@ export function createLiveRoom(cv: HTMLCanvasElement): LiveRoom {
     m.walk = { t0: performance.now() + delay, dur: REDUCED ? 1 : dur, from, mid: from.clone().lerp(spot.p, .5).add(new THREE.Vector3(.3, 0, .5)), to: spot.p.clone() }
   }
   const sameClient = (a: RoomClient | null, b: RoomClient | null) =>
-    !!a && !!b && a.color_a === b.color_a && a.color_b === b.color_b && !!a.is_group === !!b.is_group
+    !!a && !!b && a.color_a === b.color_a && a.color_b === b.color_b && !!a.is_group === !!b.is_group && (a.name ?? '') === (b.name ?? '') && logoUrl(a) === logoUrl(b)
 
   function setClient(c: RoomClient | null, opts: { instant?: boolean; rec?: boolean; work?: boolean } = {}) {
     if (sameClient(c, cur) && crew.length) return
@@ -222,9 +223,10 @@ export function createLiveRoom(cv: HTMLCanvasElement): LiveRoom {
     if (!c) return
     if (opts.instant) { recOn = !!opts.rec; workOn = !!opts.work }
     idleSeat = !!opts.instant && !recOn
-    const sp = spots()
+    const sp = spots(), url = logoUrl(c)
     memberColors(c).forEach((cc, i) => {
-      const ch = makeChar(cc[0], cc[1], { phones: true }); scene.add(ch)
+      // הלוגו על החולצה. אם עוד לא נטען, מודבק כשיגיע
+      const ch = makeChar(cc[0], cc[1], { phones: true, look: memberLook(c, i), logo: logoTex(url, cc[0], () => { const t = logoTex(url, cc[0]); if (t && cur === c) applyLogo(ch, t) }) }); scene.add(ch)
       if (opts.instant) {
         // כבר בפנים: עומד ליד המיקרופון בהקלטה, או יושב על הכיסא בצד
         ch.position.copy(sp[i].p); ch.rotation.y = sp[i].f ?? .35
