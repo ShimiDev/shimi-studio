@@ -19,6 +19,7 @@ import { contacts, tracks, projectPeople } from './routes/tracks'
 import { documents, syncRecent } from './routes/documents'
 import { sumitRoutes } from './routes/sumit'
 import { finance, draws } from './routes/finance'
+import { projectProducts, projectBilling } from './routes/projectBilling'
 import { runReminders } from './lib/apptmail'
 import type { Env } from './env'
 
@@ -51,6 +52,8 @@ app.route('/documents', documents)
 app.route('/sumit', sumitRoutes)
 app.route('/finance', finance)
 app.route('/draws', draws)
+app.route('/projects', projectBilling)
+app.route('/project-products', projectProducts)
 app.route('/', overview)
 
 app.notFound(c => c.json({ error: 'לא נמצא' }, 404))

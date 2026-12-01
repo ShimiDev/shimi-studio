@@ -198,7 +198,54 @@ export interface Charge {
   product_id?: string | null
   quantity?: number | null
   unit_price?: number | null
+  billed_seconds?: number | null   // שעות אחרי עיגול (מה שהלקוח רואה)
+  real_seconds?: number | null     // השעות האמיתיות (פנימי)
 }
+
+/** מוצר בפרויקט: מחיר וכמות של הפרויקט הזה */
+export interface ProjectProduct {
+  id: string
+  project_id: string
+  product_id: string | null
+  name: string
+  unit: ProductUnit
+  quantity: number
+  unit_price: number
+  notes: string | null
+  sort: number
+  charge_id: string | null
+  created_at: string
+}
+
+/** עיגול שעות לחיוב: בלי, לרבע, לחצי או לשעה, כלפי מעלה או לקרוב */
+export type RoundStep = 0 | 15 | 30 | 60
+export type RoundDir = 'up' | 'nearest'
+export function roundSeconds(seconds: number, step: RoundStep, dir: RoundDir): number {
+  if (!step || seconds <= 0) return Math.max(0, seconds)
+  const unit = step * 60
+  const n = dir === 'up' ? Math.ceil(seconds / unit - 1e-9) : Math.round(seconds / unit)
+  return Math.max(dir === 'up' ? unit : 0, n * unit)
+}
+
+/** מה פתוח לחיוב בפרויקט: שעות לפי סוג (עם הסשנים), מוצרים, ותעריפים מוצעים */
+export interface ProjectBilling {
+  project_id: string
+  client_id: string
+  mode: BillingMode
+  hourly_rate: number          // אגורות לשעה: פרויקט → לקוח → הגדרות
+  song_price: number | null
+  project_price: number | null // מחיר כולל (fixed)
+  charged: number              // כבר חויב בפרויקט
+  paid: number
+  hours: { kind: WorkKind; seconds: number; sessions: number; entry_ids: string[] }[]
+  products: ProjectProduct[]   // רק מה שעוד לא חויב
+}
+
+/** שורת חיוב בסגירת פרויקט */
+export type BillLine =
+  | { type: 'hours'; kinds: WorkKind[]; entry_ids: string[]; real_seconds: number; billed_seconds: number; rate: number; description: string; amount: number }
+  | { type: 'product'; project_product_id: string; description: string; quantity: number; unit_price: number; amount: number }
+  | { type: 'custom'; description: string; amount: number; quantity?: number; unit_price?: number }
 
 export interface Payment {
   id: string

@@ -8,6 +8,7 @@ import { ActionMenu } from '../components/WorkMenu'
 import { ChargeForm, PaymentForm, ProjectForm, AppointmentForm } from '../components/Forms'
 import { TracksPanel, PeoplePanel } from '../components/Tracks'
 import { SessionTitle } from '../components/SessionTitle'
+import { ProductsPanel, BillDialog } from '../components/ProjectBilling'
 import {
   BILLING_MODES, PAY_METHODS, PROJECT_STAGES, workKind, type ProjectStage,
   type BillingMode, type Charge, type Client, type Note, type Track, type ProjectContact, type Appointment, type Payment, type Project, type TimeEntry,
@@ -37,7 +38,7 @@ const hh = (s: number) => (Math.round(s / 36) / 100).toLocaleString('he-IL', { m
 export function ProjectPage({ projectId }: { projectId: string }) {
   const S = useStore()
   const { data: d } = useData<Summary>(`/projects/${projectId}`)
-  const [dialog, setDialog] = useState<null | 'charge' | 'pay' | 'edit' | 'appt'>(null)
+  const [dialog, setDialog] = useState<null | 'charge' | 'pay' | 'edit' | 'appt' | 'bill' | 'close'>(null)
   const [book, setBook] = useState<Track | null>(null)
   const [openAppt, setOpenAppt] = useState<Appointment | null>(null)
   const [moreEl, setMoreEl] = useState<HTMLElement | null>(null)
@@ -56,9 +57,10 @@ export function ProjectPage({ projectId }: { projectId: string }) {
     try { await api.patch(`/projects/${p.id}`, { stage }); S.bump(); S.toast(`הפרויקט סומן: ${PROJECT_STAGES[stage]}`) } catch (e) { S.fail(e) }
   }
   const more: [string, () => void][] = [
+    ['חיוב מהיר (בלי עיגול)', () => setDialog('charge')],
     ['רישום תשלום', () => setDialog('pay')],
     ['עריכת פרויקט ותמחור', () => setDialog('edit')],
-    ...(Object.keys(PROJECT_STAGES) as ProjectStage[]).filter(s => s !== p.stage).map(s => [s === 'closed' ? 'סגירת הפרויקט' : `סימון: ${PROJECT_STAGES[s]}`, () => setStage(s)] as [string, () => void]),
+    ...(Object.keys(PROJECT_STAGES) as ProjectStage[]).filter(s => s !== p.stage).map(s => [s === 'closed' ? 'סגירת הפרויקט…' : `סימון: ${PROJECT_STAGES[s]}`, () => s === 'closed' ? setDialog('close') : setStage(s)] as [string, () => void]),
   ]
 
   return (
@@ -74,8 +76,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
           <div className="mute">{BILLING_MODES[d.mode]} · {priceLine}{!p.billing_mode && ' (לפי ההגדרות)'}</div>
         </div>
         <div className="cp-actions no-print">
-          <button className="btn primary" type="button" disabled={hourly ? !t.open_seconds : d.mode === 'fixed' && !t.open_value} onClick={() => setDialog('charge')}>
-            {hourly ? (t.open_seconds ? `חיוב ${hh(t.open_seconds)} שעות שלא חויבו` : 'הכל חויב') : d.mode === 'fixed' ? (t.open_value ? `חיוב היתרה: ${money(t.open_value)}` : 'הכל חויב') : 'חיוב שירים'}</button>
+          <button className="btn primary" type="button" onClick={() => setDialog('bill')}
+            title="בוחרים שעות, עיגול ותעריף, מוצרים ושורות, ומשם חיוב, הצעת מחיר או דרישת תשלום">תמחור, חיוב ומסמכים</button>
           <button className="btn" type="button" onClick={() => print()}>הדפסה / PDF</button>
           <button className="icon-btn" type="button" aria-label="עוד פעולות" aria-haspopup="menu" onClick={e => setMoreEl(moreEl ? null : e.currentTarget)}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
@@ -118,6 +120,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
               </button>
             })}</div> : <div className="empty">אין תורים מוזמנים לפרויקט.</div>}
           </section>
+          <ProductsPanel projectId={p.id} />
           <PeoplePanel projectId={p.id} people={d.contacts} />
         </div>
       </div>
@@ -178,6 +181,8 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {book && <AppointmentForm clientId={c.id} projectId={p.id} trackId={book.id} title={book.title}
         guests={book.artists.map(a => ({ id: a.id, name: a.name, email: a.email }))} onClose={() => setBook(null)} />}
       {openAppt && <AppointmentForm appt={openAppt} onClose={() => setOpenAppt(null)} />}
+      {(dialog === 'bill' || dialog === 'close') && <BillDialog projectId={p.id} projectTitle={p.title} clientId={c.id} closeDefault={dialog === 'close'}
+        itemsDone={d.tracks.filter(x => x.status === 'done').length} onClose={() => setDialog(null)} />}
     </div>
   )
 }
