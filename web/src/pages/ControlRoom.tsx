@@ -3,7 +3,7 @@
 //
 // פרטיות: ב-REC עם לקוח בחדר, הפאנלים לא רק מוסתרים ויזואלית. הנתונים בכלל לא נטענים
 // מהשרת עד שלוחצים "הצג נתונים", כך שאין מה לראות גם בכלי המפתחים.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, useData } from '../store'
 import { api } from '../api'
 import { createLiveRoom, type LiveRoom } from '../three/liveRoom'
@@ -12,8 +12,9 @@ import { avatar } from '../three/overlay'
 import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken, avaBg } from '../format'
 import { entrySeconds } from '../../../shared/time'
 import { WorkMenu } from '../components/WorkMenu'
+import { Combo } from '../components/Combo'
 import { QuickNote } from '../components/QuickNote'
-import { PaymentForm, ChargeForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm } from '../components/Forms'
+import { PaymentForm, ChargeForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm, clientItems } from '../components/Forms'
 import {
   CLIENT_KINDS, workKind,
   type ClientSummary, type Dashboard, type Note, type Project, type TimeEntry, type Charge, type Payment, type Appointment, type Client,
@@ -39,6 +40,9 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   // הערות מסשנים פרטיים: אין להן כרטיס לקוח, אז מציגים אותן כאן כשאין לקוח בחדר
   const privNotes = useData<(Note & { started_at: string | null })[]>(!privacy && !clientId ? '/notes?private=1' : null)
   const privSessions = useData<TimeEntry[]>(!privacy && !clientId ? '/time?private=1' : null)
+  // בחירת לקוח בלי לצאת מהחדר: רשימה נפתחת עם חיפוש
+  const allClients = useData<ClientSummary[]>(!privacy && !clientId ? '/clients' : null)
+  const pickItems = useMemo(() => clientItems(allClients.data ?? undefined), [allClients.data])
   // לאיזה פרויקט ייכנס הסשן. בוחרים רק כשיש ללקוח יותר מפרויקט פעיל אחד
   const activeProjects = detail.data && detail.data.client.id === clientId ? detail.data.projects.filter(p => p.status === 'active') : []
   const [pickedProject, setPickedProject] = useState<string>('')
@@ -123,8 +127,11 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
               <h4>בחדר עכשיו</h4>
               <div className="mute">אין לקוח בחדר.</div>
               {dash.data?.next_up && <div style={{ marginTop: 8 }}>הבא בתור: <b>{dash.data.next_up.client_name ?? dash.data.next_up.title}</b> {when(dash.data.next_up.starts_at)}</div>}
+              <div className="croom-pick">
+                <Combo items={pickItems} value="" ariaLabel="בחירת לקוח לחדר" placeholder="בחירת לקוח: הקלידו שם או פרויקט…"
+                  onChange={id => id && S.go({ page: 'control', clientId: id })} empty="לא נמצא לקוח בשם הזה" />
+              </div>
               <div className="acts">
-                <button className="btn small" type="button" onClick={() => S.go({ page: 'clients' })}>בחירת לקוח</button>
                 {dash.data?.next_up?.client_id && <button className="btn small" type="button" onClick={() => S.go({ page: 'control', clientId: dash.data!.next_up!.client_id! })}>להכניס את {dash.data.next_up.client_name}</button>}
               </div>
               {!!privSessions.data?.length && <>
@@ -239,7 +246,7 @@ function ClientPanel({ d, onAction }: { d: Detail; onAction(a: Dialog): void }) 
       <h4>בחדר עכשיו <button className="btn small ghost" type="button" onClick={() => onAction('edit')}>עריכה</button></h4>
       <div className="client-top">
         {img && <img src={img} alt="" style={{ background: avaBg(c) }} />}
-        <div><h3>{c.name}</h3><div className="mute" style={{ fontSize: 13 }}>{[c.project_title, CLIENT_KINDS[c.kind]].filter(Boolean).join(' · ')}</div></div>
+        <div><h3>{c.name}</h3><div className="mute" style={{ fontSize: 13 }}>{[c.project_title, (c.type_label ?? CLIENT_KINDS[c.kind])].filter(Boolean).join(' · ')}</div></div>
       </div>
       <div className="kv">
         <div>שעות שנרשמו<b>{hours(c.seconds)}</b></div>

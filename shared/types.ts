@@ -20,6 +20,17 @@ export interface Client {
   created_at: string
   archived_at: string | null
   logo_at: string | null   // מתי הועלה הלוגו. ריק = אין לוגו
+  type_id: string | null   // סוג הלקוח מתוך client_types
+}
+
+/** סוג לקוח: אמן, מקהלה, קריינות, פודקאסט, או סוג שנוסף */
+export interface ClientType {
+  id: string
+  label: string
+  is_group: 0 | 1
+  sort: number
+  archived_at: string | null
+  used?: number
 }
 
 /** לקוח ברשימה, עם נתונים מחושבים */
@@ -32,6 +43,7 @@ export interface ClientSummary extends Client {
   project_title: string | null
   active_projects: number  // כמה פרויקטים פעילים
   project_titles: string | null // כל שמות הפרויקטים, לחיפוש
+  type_label: string | null     // שם סוג הלקוח
 }
 
 export interface Project {
@@ -211,10 +223,12 @@ export const WORK_KINDS: { id: WorkKind; label: string; color: string }[] = [
   { id: 'edit', label: 'עריכה', color: '#8bd3ff' },
   { id: 'production', label: 'הפקה', color: '#ff8ac0' },
 ]
-export const workKind = (k: WorkKind) => WORK_KINDS.find(w => w.id === k)!
+export const workKind = (k: WorkKind) => WORK_KINDS.find(w => w.id === k) ?? WORK_KINDS[0]
+/** מה שאפשר לבחור היום: הקלטה, ומחוץ להקלטה רק עריכה או מיקס. מאסטרינג והפקה נשארים רק לסשנים ישנים */
+export const WORK_PICK: WorkKind[] = ['recording', 'edit', 'mix']
 
 export const CLIENT_KINDS: Record<ClientKind, string> = {
-  artist: 'אמן/ית', band: 'להקה', choir: 'מקהלה', podcast: 'פודקאסט', other: 'אחר',
+  artist: 'אמן', band: 'להקה', choir: 'מקהלה', podcast: 'פודקאסט', other: 'אחר',
 }
 export const PAY_METHODS: Record<PayMethod, string> = {
   cash: 'מזומן', bit: 'ביט', transfer: 'העברה', credit: 'אשראי', check: "צ'ק", other: 'אחר',

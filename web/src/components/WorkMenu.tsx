@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { WORK_KINDS, type WorkKind } from '../../../shared/types'
+import { WORK_PICK, workKind, type WorkKind } from '../../../shared/types'
 
-/** תפריט קטן לבחירת סוג עבודה לשעון: מיקס / מאסטרינג / עריכה / הפקה */
+/** תפריט קטן לבחירת סוג עבודה לשעון: עריכה או מיקס */
 export function WorkMenu({ anchor, title, onPick, onClose }: { anchor: HTMLElement; title: string; onPick(k: WorkKind): void; onClose(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: 0, top: 0 })
@@ -21,7 +21,7 @@ export function WorkMenu({ anchor, title, onPick, onClose }: { anchor: HTMLEleme
   return (
     <div className="menu" role="menu" ref={ref} style={pos}>
       <div className="mh">{title}</div>
-      {WORK_KINDS.filter(k => k.id !== 'recording').map(k => (
+      {WORK_PICK.filter(id => id !== 'recording').map(workKind).map(k => (
         <button key={k.id} type="button" role="menuitem" onClick={() => { onClose(); onPick(k.id) }}>
           <i style={{ background: k.color }} />{k.label}
         </button>

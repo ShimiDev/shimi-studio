@@ -1,5 +1,6 @@
 // כל הטפסים של המערכת. כל טופס: שדות עם תווית מעל, המרה משקלים לאגורות, ושמירה לשרת.
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Combo, type ComboItem } from './Combo'
 import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { Modal, FormShell } from './Modal'
@@ -7,11 +8,17 @@ import { entrySeconds } from '../../../shared/time'
 import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours, avaBg } from '../format'
 import { avatar } from '../three/overlay'
 import {
-  CLIENT_KINDS, PAY_METHODS, EXPENSE_CATEGORIES, BILLING_MODES, WORK_KINDS,
+  CLIENT_KINDS, PAY_METHODS, EXPENSE_CATEGORIES, BILLING_MODES, WORK_PICK, workKind,
   PRODUCT_UNITS,
-  type Client, type ClientKind, type Project, type ClientSummary, type ChargePreview, type Appointment, type BillingMode, type Product,
+  type Client, type ClientType, type Project, type ClientSummary, type ChargePreview, type Appointment, type BillingMode, type Product,
   type Payment, type Expense, type Charge, type TimeEntry,
 } from '../../../shared/types'
+
+/** סוגי עבודה לבחירה: הקלטה, עריכה, מיקס. סשן ישן מסוג אחר ממשיך להציג את הסוג שלו */
+function kindOptions(cur: string) {
+  const ids = WORK_PICK.includes(cur as never) || !cur ? WORK_PICK : [...WORK_PICK, cur as never]
+  return ids.map(id => <option key={id} value={id}>{workKind(id).label}</option>)
+}
 
 /** עזר קטן לטפסים: שדות, מצב שמירה ושגיאה */
 function useForm<T extends Record<string, unknown>>(init: T) {
@@ -27,29 +34,43 @@ function useForm<T extends Record<string, unknown>>(init: T) {
   return { v, setV, set, busy, error, setError, run }
 }
 
+/** פריטים לרשימת הלקוחות: דמות, שם, סוג ושמות הפרויקטים (לחיפוש לפי פרויקט) */
+export function clientItems(list: ClientSummary[] | null | undefined): ComboItem[] {
+  return (list ?? []).map(c => ({
+    id: c.id, label: c.name, search: `${c.project_titles ?? ''} ${c.phone ?? ''}`,
+    sub: [c.type_label ?? CLIENT_KINDS[c.kind], c.project_title].filter(Boolean).join(' · '),
+    lead: <ClientLead c={c} />,
+  }))
+}
+function ClientLead({ c }: { c: ClientSummary }) {
+  const img = avatar(c)
+  return img ? <img src={img} alt="" style={{ background: avaBg(c) }} /> : <i className="combo-dot" style={{ background: c.color_a }} />
+}
+
 function ClientSelect({ value, onChange, allowNone }: { value: string; onChange(v: string): void; allowNone?: string }) {
   const { data } = useData<ClientSummary[]>('/clients')
+  const items = useMemo(() => clientItems(data), [data])
   return (
-    <label className="field"><span>לקוח</span>
-      <select value={value} onChange={e => onChange(e.target.value)}>
-        {allowNone != null ? <option value="">{allowNone}</option> : <option value="" disabled>בחרו לקוח</option>}
-        {data?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-      </select>
-    </label>
+    <div className="field"><span>לקוח</span>
+      <Combo items={items} value={value} onChange={onChange} none={allowNone} placeholder="הקלידו שם לקוח או פרויקט…" ariaLabel="לקוח" />
+    </div>
   )
 }
 
-function ProjectSelect({ clientId, value, onChange }: { clientId: string; value: string; onChange(v: string): void }) {
+/** פרויקט. עם לקוח: הפרויקטים הפתוחים שלו. בלי לקוח (כשמותר): כל הפרויקטים הפתוחים, ובחירה ממלאת גם את הלקוח */
+function ProjectSelect({ clientId, value, onChange, any }: { clientId: string; value: string; onChange(v: string, clientId?: string): void; any?: boolean }) {
   const { data } = useData<{ projects: Project[] }>(clientId ? `/clients/${clientId}` : null)
-  const list = data?.projects.filter(p => p.status === 'active') ?? []
-  if (!clientId || !list.length) return null
+  const all = useData<(Project & { client_name: string })[]>(!clientId && any ? '/projects' : null)
+  const items: ComboItem[] = useMemo(() => clientId
+    ? (data?.projects ?? []).filter(p => p.status === 'active' || p.id === value).map(p => ({ id: p.id, label: p.title }))
+    : (all.data ?? []).map(p => ({ id: p.id, label: p.title, sub: p.client_name, search: p.client_name })),
+  [clientId, data, all.data, value])
+  if (!items.length) return null
   return (
-    <label className="field"><span>פרויקט</span>
-      <select value={value} onChange={e => onChange(e.target.value)}>
-        <option value="">בלי פרויקט</option>
-        {list.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
-      </select>
-    </label>
+    <div className="field"><span>{clientId ? 'פרויקט' : 'פרויקט (בחירה ממלאת גם את הלקוח)'}</span>
+      <Combo items={items} value={value} ariaLabel="פרויקט" none="בלי פרויקט" placeholder="הקלידו שם פרויקט…"
+        onChange={(id) => onChange(id, clientId ? undefined : all.data?.find(p => p.id === id)?.client_id)} />
+    </div>
   )
 }
 
@@ -115,11 +136,40 @@ function LogoField({ client, colors, value, onChange }: {
   )
 }
 
+/** סוג לקוח: שבבים לבחירה בלחיצה אחת, ו"+ סוג חדש" שמוסיף במקום בלי לצאת מהטופס */
+function TypePicker({ value, onChange }: { value: string; onChange(t: ClientType): void }) {
+  const { fail } = useStore()
+  const types = useData<ClientType[]>('/client-types')
+  const [adding, setAdding] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const add = async () => {
+    const label = adding?.trim(); if (!label || busy) return
+    setBusy(true)
+    try { const t = await api.post<ClientType>('/client-types', { label }); types.setData([...(types.data ?? []).filter(x => x.id !== t.id), t]); onChange(t); setAdding(null) } catch (e) { fail(e) } finally { setBusy(false) }
+  }
+  const list = types.data ?? []
+  return (
+    <div className="field"><span id="ctype-l">סוג</span>
+      <div className="chips" role="radiogroup" aria-labelledby="ctype-l">
+        {list.map(t => <button key={t.id} type="button" className="chip" role="radio" aria-checked={t.id === value} onClick={() => onChange(t)}>{t.label}</button>)}
+        {adding == null
+          ? <button type="button" className="chip add" onClick={() => setAdding('')}>+ סוג חדש</button>
+          : <span className="chip-new">
+              <input autoFocus value={adding} maxLength={40} placeholder="למשל: הפקת שיר" aria-label="שם הסוג החדש" onChange={e => setAdding(e.target.value)}
+                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAdding(null) } }} />
+              <button type="button" className="btn small primary" disabled={!adding.trim() || busy} onClick={add}>הוספה</button>
+              <button type="button" className="btn small ghost" onClick={() => setAdding(null)}>ביטול</button>
+            </span>}
+      </div>
+    </div>
+  )
+}
+
 // ---------------- לקוח ----------------
 export function ClientForm({ client, onClose, onSaved }: { client?: Client; onClose(): void; onSaved?(c: Client): void }) {
   const { bump, toast } = useStore()
   const f = useForm({
-    name: client?.name ?? '', kind: (client?.kind ?? 'artist') as ClientKind, is_group: !!client?.is_group,
+    name: client?.name ?? '', type_id: client?.type_id ?? (client ? '' : 'artist'), is_group: !!client?.is_group,
     phone: client?.phone ?? '', email: client?.email ?? '', hourly_rate: fromAgorot(client?.hourly_rate),
     notes: client?.notes ?? '', project_title: '', color_a: client?.color_a ?? '', color_b: client?.color_b ?? '',
   })
@@ -127,7 +177,7 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
   const save = () => f.run(async () => {
     if (!f.v.name.trim()) throw new ApiError('צריך שם', 400)
     const payload = {
-      name: f.v.name, kind: f.v.kind, is_group: f.v.is_group, phone: f.v.phone || null, email: f.v.email || null,
+      name: f.v.name, type_id: f.v.type_id || null, is_group: f.v.is_group, phone: f.v.phone || null, email: f.v.email || null,
       hourly_rate: toAgorot(f.v.hourly_rate), notes: f.v.notes || null,
       ...(client ? { color_a: f.v.color_a, color_b: f.v.color_b } : { project_title: f.v.project_title || null }),
     }
@@ -151,15 +201,11 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
         extra={client && <button className="btn small danger" type="button" onClick={archive}>{client.archived_at ? 'החזרה מהארכיון' : 'העברה לארכיון'}</button>}>
         <label className="field"><span>שם</span><input value={f.v.name} onChange={f.set('name')} autoComplete="off" required /></label>
         <div className="fields2">
-          <label className="field"><span>סוג</span>
-            <select value={f.v.kind} onChange={e => { const k = e.target.value as ClientKind; f.setV(s => ({ ...s, kind: k, is_group: client ? s.is_group : k === 'band' || k === 'choir' })) }}>
-              {Object.entries(CLIENT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-            </select>
-          </label>
-          <label className="field"><span>תעריף לשעה (₪)</span><input inputMode="decimal" value={f.v.hourly_rate} onChange={f.set('hourly_rate')} placeholder="לפי ההגדרות" /></label>
-          <label className="field"><span>טלפון</span><input type="tel" dir="ltr" value={f.v.phone} onChange={f.set('phone')} /></label>
-          <label className="field"><span>מייל</span><input type="email" dir="ltr" value={f.v.email} onChange={f.set('email')} /></label>
+          <label className="field"><span>טלפון</span><input type="tel" dir="ltr" autoComplete="off" value={f.v.phone} onChange={f.set('phone')} placeholder="050-0000000" /></label>
+          <label className="field"><span>מייל</span><input type="email" dir="ltr" autoComplete="off" value={f.v.email} onChange={f.set('email')} placeholder="name@mail.com" /></label>
         </div>
+        <TypePicker value={f.v.type_id} onChange={t => f.setV(s => ({ ...s, type_id: t.id, is_group: client ? s.is_group : !!t.is_group }))} />
+        <label className="field"><span>תעריף לשעה (₪)</span><input inputMode="decimal" value={f.v.hourly_rate} onChange={f.set('hourly_rate')} placeholder="לפי ההגדרות" /></label>
         <label className="check"><input type="checkbox" checked={f.v.is_group} onChange={f.set('is_group')} />הרכב (שלוש דמויות בחלון)</label>
         <LogoField client={client} colors={{ color_a: f.v.color_a, color_b: f.v.color_b, is_group: f.v.is_group }} value={logo} onChange={setLogo} />
         {!client && <label className="field"><span>פרויקט ראשון (לא חובה)</span><input value={f.v.project_title} onChange={f.set('project_title')} placeholder="למשל: אלבום בכורה" /></label>}
@@ -441,7 +487,7 @@ export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?
           <button className="btn small danger" type="button" disabled={f.busy} onClick={remove}>מחיקה</button>
         </>}>
         <ClientSelect value={f.v.client_id} onChange={v => { setPicked(false); f.setV(s => ({ ...s, client_id: v, project_id: '' })) }} allowNone="בלי לקוח (תור אישי)" />
-        <ProjectSelect clientId={f.v.client_id} value={f.v.project_id} onChange={v => { setPicked(true); f.setV(s => ({ ...s, project_id: v })) }} />
+        <ProjectSelect clientId={f.v.client_id} any value={f.v.project_id} onChange={(v, cid) => { setPicked(true); f.setV(s => ({ ...s, project_id: v, client_id: cid ?? s.client_id })) }} />
         <div className="fields2">
           <label className="field"><span>מתי</span><input type="datetime-local" value={f.v.starts} onChange={f.set('starts')} /></label>
           <label className="field"><span>משך (דקות)</span>
@@ -451,7 +497,7 @@ export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?
             </select>
           </label>
           <label className="field"><span>סוג</span>
-            <select value={f.v.kind} onChange={f.set('kind')}>{WORK_KINDS.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}</select>
+            <select value={f.v.kind} onChange={f.set('kind')}>{kindOptions(f.v.kind)}</select>
           </label>
           <label className="field"><span>כותרת (לא חובה)</span><input value={f.v.title} onChange={f.set('title')} placeholder="למשל: ווקאל לסינגל" /></label>
         </div>
@@ -511,7 +557,7 @@ export function ManualTimeForm({ clientId, entry, onClose }: { clientId: string;
   const { bump, toast } = useStore()
   const f = useForm(entry
     ? { project_id: entry.project_id ?? '', kind: entry.kind as string, started: toLocalInput(entry.started_at), minutes: String(Math.max(1, Math.round(entrySeconds(entry) / 60))), notes: entry.notes ?? '' }
-    : { project_id: '', kind: 'mix', started: toLocalInput(new Date(Date.now() - 2 * 3600e3)), minutes: '120', notes: '' })
+    : { project_id: '', kind: 'edit', started: toLocalInput(new Date(Date.now() - 2 * 3600e3)), minutes: '120', notes: '' })
   // מציגים מראש לאיזה פרויקט השעות ייכנסו. "בלי פרויקט" שנבחר במפורש נשמר כך
   const [picked, setPicked] = useState(!!entry)
   useDefaultProject(clientId, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) })
@@ -528,7 +574,7 @@ export function ManualTimeForm({ clientId, entry, onClose }: { clientId: string;
         <ProjectSelect clientId={clientId} value={f.v.project_id} onChange={v => { setPicked(true); f.setV(s => ({ ...s, project_id: v })) }} />
         <div className="fields2">
           <label className="field"><span>סוג עבודה</span>
-            <select value={f.v.kind} onChange={f.set('kind')}>{WORK_KINDS.map(k => <option key={k.id} value={k.id}>{k.label}</option>)}</select>
+            <select value={f.v.kind} onChange={f.set('kind')}>{kindOptions(f.v.kind)}</select>
           </label>
           <label className="field"><span>כמה דקות</span><input inputMode="numeric" value={f.v.minutes} onChange={f.set('minutes')} /></label>
         </div>

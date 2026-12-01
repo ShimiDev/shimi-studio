@@ -84,7 +84,7 @@ export function ClientsPage() {
               </div>
               <div>
                 <h3>{c.name}</h3>
-                <div className="sub">{[CLIENT_KINDS[c.kind], activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
+                <div className="sub">{[(c.type_label ?? CLIENT_KINDS[c.kind]), activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
                 <div className="sub">תור הבא: {when(c.next_appt)}</div>
               </div>
               <div className="meta">

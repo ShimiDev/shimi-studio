@@ -232,10 +232,11 @@ demo.post('/', async c => {
   const db = c.env.DB
   if ((await first<{ n: number }>(db, `SELECT COUNT(*) AS n FROM clients WHERE id LIKE '${P}%'`))!.n) fail(409, 'נתוני ההדגמה כבר טעונים')
   const d = build()
-  const stmts: D1PreparedStatement[] = []
+  // להקה כבר לא בין סוגי ברירת המחדל, אבל לקוחות ההדגמה צריכים אותה
+  const stmts: D1PreparedStatement[] = [db.prepare(`INSERT OR IGNORE INTO client_types (id, label, is_group, sort) VALUES ('band','להקה',1,50)`)]
   for (const cl of d.clients) {
     const { days, archived, ...r } = cl
-    stmts.push(insert(db, 'clients', prefixed({ ...r, created_at: d.at(-(days as number), 12), archived_at: archived ? d.at(-110, 12) : null }, ['id'])))
+    stmts.push(insert(db, 'clients', prefixed({ ...r, type_id: r.kind, created_at: d.at(-(days as number), 12), archived_at: archived ? d.at(-110, 12) : null }, ['id'])))
   }
   for (const r of d.products) stmts.push(insert(db, 'products', prefixed(r, ['id'])))
   for (const r of d.projects) stmts.push(insert(db, 'projects', prefixed({ ...r, created_at: d.at(-100, 12) }, ['id', 'client_id'])))
