@@ -720,3 +720,39 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .kbtn.work { border: 4px solid #0c0b0d; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--kc) 30%, #2a2730), #141217 70%); box-shadow: 0 0 0 2px color-mix(in srgb, var(--kc) 55%, transparent); color: var(--kc) }
 .kbtn.work.on { background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--kc) 70%, #fff), var(--kc) 65%); color: #0b0a0c; box-shadow: 0 0 0 2px var(--kc), 0 0 26px color-mix(in srgb, var(--kc) 60%, transparent); animation: pulse 1.6s ease-in-out infinite }
 @media (prefers-reduced-motion: reduce) { .kbtn.work.on, .app.rec .recbtn { animation: none } }
+
+/* מוצרים בפרויקט */
+.pprods .combo { margin-bottom: 8px }
+.pprod-list { list-style: none; margin: 0; padding: 0; display: grid }
+.pprod-list li { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line) }
+.pprod-list li:first-child { border-top: 0 }
+.pprod-name { min-width: 0; overflow-wrap: anywhere; font-size: 14px }
+.pprod-q { width: 54px; min-height: 32px; padding: 2px 6px; text-align: center }
+.pprod-p { width: 78px; min-height: 32px; padding: 2px 6px }
+.pprod-list li.charged .pprod-name { color: var(--mute) }
+
+/* חלון תמחור וסגירה */
+.modal.wide:has(.bill) { width: min(1040px, 100%) }
+.bill { display: grid; gap: 18px }
+.bill-sec { display: grid; gap: 10px }
+.bill-sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 10px }
+.bill-sec-h h3 { margin: 0; font-size: 15px }
+.bill-sec-h .mute { font-size: 12px }
+.bill-round { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 13px }
+.bill-round .check { margin: 0; margin-inline-start: auto }
+.bill-table td { vertical-align: middle }
+.bill-table tr.off td { opacity: .5 }
+.bill-table .input { min-height: 34px; padding: 3px 8px }
+.bill-n { width: 84px }
+.bill-was { display: block; font-size: 11px }
+.bill-prods { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px }
+.bill-prods li { display: flex; align-items: center; gap: 12px }
+.bill-prods .check { margin: 0; flex: 1 }
+.bill-extras { display: grid; gap: 6px }
+.bill-extra { display: flex; align-items: center; gap: 8px }
+.bill-extra > .input:first-child { flex: 1 }
+.bill-foot { display: grid; gap: 10px; border-top: 1px solid var(--line2); padding-top: 14px }
+.bill-total { display: flex; align-items: baseline; gap: 12px }
+.bill-total b { font-size: 24px; font-family: var(--f-display) }
+.bill-foot .check { margin: 0 }
+.bill-acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap }
