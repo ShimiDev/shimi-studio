@@ -4,10 +4,11 @@ import { all, first, run, uid, must, nowIso, fail } from '../lib/db'
 import { body, str, oneOf, int, color, bool, num } from '../lib/validate'
 import { israelDayRange } from '../../shared/time'
 import { getSettings } from './settings'
-import type { Appointment, Charge, Client, ClientSummary, Payment, Project, TimeEntry, Note, Reminder } from '../../shared/types'
+import type { Appointment, Charge, Client, ClientSummary, Payment, Project, ProjectCard, TimeEntry, Note, Reminder } from '../../shared/types'
 
 const KINDS = ['artist', 'band', 'choir', 'podcast', 'other'] as const
 const BILLING = ['hourly', 'per_song', 'fixed'] as const
+const STAGES = ['not_started', 'in_progress', 'closed'] as const
 
 // שניות נטו של סשנים שהסתיימו, מחושב ב-SQL
 export const SECONDS_SQL = `CAST(ROUND((julianday(ended_at) - julianday(started_at)) * 86400) AS INTEGER) - paused_seconds`
@@ -61,11 +62,19 @@ clients.get('/:id', async c => {
   const [d0, d1] = israelDayRange()
   const client = must(await first<ClientSummary>(c.env.DB, `${SUMMARY_SQL} WHERE c.id = ?4`, nowIso(), d0, d1, id), 'הלקוח לא נמצא')
   const [projects, time, charges, payments, appts, allAppts, totals, notes, tasks] = await Promise.all([
-    all<Project & { seconds: number; charged: number }>(c.env.DB,
-      `SELECT p.*,
-         (SELECT COALESCE(SUM(${SECONDS_SQL}),0) FROM time_entries WHERE project_id = p.id AND ended_at IS NOT NULL) AS seconds,
-         (SELECT COALESCE(SUM(amount),0) FROM charges WHERE project_id = p.id) AS charged
-       FROM projects p WHERE client_id = ? ORDER BY status, created_at DESC`, id),
+    all<ProjectCard>(c.env.DB,
+      `SELECT p.*, COALESCE(t.seconds,0) AS seconds, COALESCE(t.rec,0) AS rec_seconds, COALESCE(t.seconds,0) - COALESCE(t.rec,0) AS edit_seconds,
+         COALESCE(t.mix,0) AS mix_seconds, COALESCE(t.n,0) AS sessions,
+         (SELECT COALESCE(SUM(amount),0) FROM charges WHERE project_id = p.id) AS charged,
+         (SELECT COALESCE(SUM(amount),0) FROM payments WHERE project_id = p.id) AS paid,
+         (SELECT MIN(starts_at) FROM appointments WHERE project_id = p.id AND status = 'scheduled' AND ends_at >= ?2) AS next_appt,
+         (SELECT COUNT(*) FROM appointments WHERE project_id = p.id AND status = 'scheduled' AND ends_at >= ?2) AS upcoming
+       FROM projects p LEFT JOIN (
+         SELECT project_id, COUNT(*) AS n, SUM(${SECONDS_SQL}) AS seconds,
+           SUM(CASE WHEN kind = 'recording' THEN ${SECONDS_SQL} ELSE 0 END) AS rec,
+           SUM(CASE WHEN kind = 'mix' THEN ${SECONDS_SQL} ELSE 0 END) AS mix
+         FROM time_entries WHERE ended_at IS NOT NULL AND client_id = ?1 GROUP BY project_id) t ON t.project_id = p.id
+       WHERE p.client_id = ?1 ORDER BY CASE p.stage WHEN 'in_progress' THEN 0 WHEN 'not_started' THEN 1 ELSE 2 END, p.created_at DESC`, id, nowIso()),
     all<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE client_id = ? ORDER BY started_at DESC LIMIT 100`, id),
     all<Charge>(c.env.DB, `SELECT * FROM charges WHERE client_id = ? ORDER BY charged_at DESC LIMIT 100`, id),
     all<Payment>(c.env.DB, `SELECT * FROM payments WHERE client_id = ? ORDER BY paid_at DESC LIMIT 100`, id),
@@ -238,11 +247,13 @@ projects.post('/', async c => {
   const client_id = str(b, 'client_id', { required: true })!
   must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, client_id), 'הלקוח לא נמצא')
   const id = uid()
+  const stage = oneOf(b, 'stage', STAGES, 'not_started')
   await run(c.env.DB,
-    `INSERT INTO projects (id, client_id, title, billing_mode, unit_price, quote_amount, quoted_hours) VALUES (?,?,?,?,?,?,?)`,
+    `INSERT INTO projects (id, client_id, title, billing_mode, unit_price, quote_amount, quoted_hours, stage, status, closed_at, notes) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     id, client_id, str(b, 'title', { required: true, max: 160 }),
     b.billing_mode ? oneOf(b, 'billing_mode', BILLING) : null,
-    int(b, 'unit_price', { min: 0 }), int(b, 'quote_amount', { min: 0 }), num(b, 'quoted_hours'))
+    int(b, 'unit_price', { min: 0 }), int(b, 'quote_amount', { min: 0 }), num(b, 'quoted_hours'),
+    stage, stage === 'closed' ? 'done' : 'active', stage === 'closed' ? nowIso() : null, str(b, 'notes', { max: 5000 }))
   return c.json(await first<Project>(c.env.DB, `SELECT * FROM projects WHERE id = ?`, id), 201)
 })
 
@@ -257,8 +268,16 @@ projects.patch('/:id', async c => {
   put('unit_price', int(b, 'unit_price', { min: 0 }))
   put('quote_amount', int(b, 'quote_amount', { min: 0 }))
   put('quoted_hours', num(b, 'quoted_hours'))
-  if ('status' in b) { sets.push('status = ?'); vals.push(oneOf(b, 'status', ['active', 'done'] as const)) }
-  if (!sets.length) fail(400, 'אין מה לעדכן')
-  await run(c.env.DB, `UPDATE projects SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
+  put('notes', str(b, 'notes', { max: 5000 }))
+  // מצב: stage הוא העיקר. status הישן נשלח עדיין ממקומות ישנים ומתורגם (done = סגור, active = פתיחה מחדש)
+  const cur = (await first<{ stage: string }>(c.env.DB, `SELECT stage FROM projects WHERE id = ?`, id))!.stage
+  const stage = 'stage' in b ? oneOf(b, 'stage', STAGES)
+    : 'status' in b ? (oneOf(b, 'status', ['active', 'done'] as const) === 'done' ? 'closed' : cur === 'closed' ? 'in_progress' : cur) : null
+  if (stage && stage !== cur) {
+    sets.push('stage = ?', 'status = ?', 'closed_at = ?')
+    vals.push(stage, stage === 'closed' ? 'done' : 'active', stage === 'closed' ? nowIso() : null)
+  }
+  if (!sets.length && !('stage' in b) && !('status' in b)) fail(400, 'אין מה לעדכן')
+  if (sets.length) await run(c.env.DB, `UPDATE projects SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
   return c.json(await first<Project>(c.env.DB, `SELECT * FROM projects WHERE id = ?`, id))
 })

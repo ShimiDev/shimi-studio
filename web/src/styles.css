@@ -578,6 +578,35 @@ button.cp-row:hover { background: var(--panel2) }
 .chip-new { display: flex; gap: 6px; align-items: center }
 .chip-new input { width: 140px; background: var(--bg); border: 1px solid var(--gold); border-radius: var(--r-pill); padding: 6px 12px; color: var(--fg); min-height: 34px }
 .chip-new input:focus { outline: none }
-.cp-contact .cp-link { color: var(--fg); text-decoration: none; font-size: 14px }
+.cp-contact { flex-wrap: wrap }
+.cp-contact .cp-link { color: var(--fg); text-decoration: none; font-size: 14px; overflow-wrap: anywhere; min-width: 0; max-width: 100% }
 .cp-contact .cp-link:hover { color: var(--gold) }
 .croom-pick { margin-top: 10px }
+
+/* ---------- כרטיסי פרויקט בכרטיס הלקוח ---------- */
+.cp-projects { display: grid; gap: 10px }
+.cp-projects-head { display: flex; align-items: center; justify-content: space-between; gap: 10px }
+.cp-projects-head h2 { font-size: 18px; margin: 0 }
+.cp-projects-head h2 small { font-size: 13px; font-weight: 400 }
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px }
+.pcard { display: grid; gap: 12px; align-content: start; border-inline-start: 3px solid var(--line2) }
+.pcard.stage-in_progress { border-inline-start-color: var(--gold) }
+.pcard.stage-not_started { border-inline-start-color: var(--new) }
+.pcard.stage-closed { opacity: .85 }
+.pcard-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px }
+.pcard-title { background: none; border: 0; padding: 0; text-align: start; color: var(--fg); cursor: pointer; min-width: 0 }
+.pcard-title h3 { margin: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere }
+.pcard-title:hover h3 { color: var(--gold-hi) }
+.pcard-stage { border: 0; cursor: pointer; min-height: 26px; flex: none }
+.pcard-hours { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+.pcard-hours > div { background: var(--tint); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 10px; display: grid; gap: 2px }
+.pcard-hours span { font-size: 12px; color: var(--mute) }
+.pcard-hours b { font-size: 20px; font-weight: 600; font-family: var(--f-display) }
+.pcard-hours small { font-size: 11px; color: var(--mute) }
+.pcard-facts { margin: 0; display: grid; gap: 6px; font-size: 13px }
+.pcard-facts > div { display: grid; grid-template-columns: 52px 1fr; gap: 8px; align-items: baseline }
+.pcard-facts dt { color: var(--mute) }
+.pcard-facts dd { margin: 0 }
+.pcard-foot { display: flex; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px }
+.pcards-closed { margin-top: 4px }
+.pcards-closed > .pcards { margin-top: 8px }

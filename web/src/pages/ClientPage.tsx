@@ -9,13 +9,13 @@ import { QuickNote } from '../components/QuickNote'
 import { PaymentForm, ChargeForm, ChargeEditForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm } from '../components/Forms'
 import { entrySeconds } from '../../../shared/time'
 import {
-  CLIENT_KINDS, PAY_METHODS, BILLING_MODES, workKind,
-  type ClientSummary, type Note, type Reminder, type Project, type TimeEntry, type Charge, type Payment, type Appointment, type Client,
+  CLIENT_KINDS, PAY_METHODS, PROJECT_STAGES, workKind,
+  type ClientSummary, type ProjectCard, type ProjectStage, type Note, type Reminder, type Project, type TimeEntry, type Charge, type Payment, type Appointment, type Client,
 } from '../../../shared/types'
 
 export interface ClientDetail {
   client: ClientSummary
-  projects: (Project & { seconds: number; charged: number })[]
+  projects: ProjectCard[]
   time: TimeEntry[]
   charges: Charge[]
   payments: Payment[]
@@ -59,6 +59,9 @@ export function ClientPage({ clientId }: { clientId: string }) {
   const moveSession = async (t: TimeEntry, projectId: string | null) => {
     try { await api.patch(`/time/${t.id}`, { project_id: projectId }); S.bump(); S.toast(projectId ? 'הסשן הועבר לפרויקט' : 'הסשן הוצא מהפרויקט') } catch (e) { S.fail(e) }
   }
+  const setStage = async (p: ProjectCard, stage: ProjectStage) => {
+    try { await api.patch(`/projects/${p.id}`, { stage }); S.bump(); S.toast(`${p.title}: ${PROJECT_STAGES[stage]}`) } catch (e) { S.fail(e) }
+  }
   const toggleTask = async (t: Reminder) => {
     try { await api.patch(`/reminders/${t.id}`, { done: !t.done_at }); S.bump() } catch (e) { S.fail(e) }
   }
@@ -79,8 +82,8 @@ export function ClientPage({ clientId }: { clientId: string }) {
   const img = avatar(c)
   const now = new Date().toISOString()
   const upcoming = d.all_appointments.filter(a => a.starts_at >= now && a.status === 'scheduled').sort((a, b) => a.starts_at.localeCompare(b.starts_at))
-  const active = d.projects.filter(p => p.status === 'active')
-  const finished = d.projects.filter(p => p.status !== 'active')
+  const open = d.projects.filter(p => p.stage !== 'closed')
+  const finished = d.projects.filter(p => p.stage === 'closed')
   const working = S.clock && S.clock.client_id === c.id
   const owes = c.balance > 0
 
@@ -144,22 +147,23 @@ export function ClientPage({ clientId }: { clientId: string }) {
         <div><span>באולפן</span><b className="txt">{hours(c.seconds)}</b><small>{d.totals.sessions} סשנים{c.last_session ? ` · אחרון ${date(c.last_session)}` : ''}</small></div>
       </div>
 
-      {(d.projects.length > 0 || c.notes) && (
-        <div className="cp-grid">
-          {d.projects.length > 0 && <section className="panel">
-            <h4>{active.length > 1 ? 'פרויקטים פעילים' : active.length ? 'פרויקט פעיל' : 'פרויקטים'}</h4>
-            {active.map(p => <ProjectRow key={p.id} p={p} onEdit={() => setProject(p)} onOpen={() => S.go({ page: 'project', projectId: p.id })} />)}
-            {finished.length > 0 && <details className="cp-done" open={!active.length}><summary className="cp-sub">פרויקטים שהסתיימו ({finished.length})</summary>
-              {finished.map(p => <button key={p.id} type="button" className="cp-row" onClick={() => S.go({ page: 'project', projectId: p.id })}>
-                <span className="grow">{p.title}</span><span className="mute num">{hours(p.seconds)} · {money(p.charged)}</span></button>)}
-            </details>}
-          </section>}
-          {c.notes && <section className="panel">
-            <h4>הערות <button className="btn small ghost" type="button" onClick={() => setDialog('edit')}>עריכה</button></h4>
-            <p className="cp-notes">{c.notes}</p>
-          </section>}
+      <section className="cp-projects" aria-labelledby="cp-proj-h">
+        <div className="cp-projects-head">
+          <h2 id="cp-proj-h">פרויקטים{open.length > 0 && <small className="mute"> {open.length} פתוחים</small>}</h2>
+          <button className="btn small" type="button" onClick={() => setDialog('project')}>+ פרויקט חדש</button>
         </div>
-      )}
+        {open.length > 0 ? <div className="pcards">
+          {open.map(p => <ProjectCardView key={p.id} p={p} onOpen={() => S.go({ page: 'project', projectId: p.id })} onEdit={() => setProject(p)} onStage={st => setStage(p, st)} />)}
+        </div> : <div className="panel empty">{finished.length ? 'אין פרויקטים פתוחים.' : 'עוד אין פרויקטים. פרויקט מרכז את השעות, התורים והגבייה של עבודה אחת (אלבום, סינגל, פודקאסט).'}</div>}
+        {finished.length > 0 && <details className="cp-done pcards-closed"><summary className="cp-sub">פרויקטים סגורים ({finished.length})</summary>
+          <div className="pcards">{finished.map(p => <ProjectCardView key={p.id} p={p} onOpen={() => S.go({ page: 'project', projectId: p.id })} onEdit={() => setProject(p)} onStage={st => setStage(p, st)} />)}</div>
+        </details>}
+      </section>
+
+      {c.notes && <section className="panel">
+        <h4>הערות <button className="btn small ghost" type="button" onClick={() => setDialog('edit')}>עריכה</button></h4>
+        <p className="cp-notes">{c.notes}</p>
+      </section>}
 
       <section className="panel cp-hist">
         <div className="cp-hist-head">
@@ -244,20 +248,41 @@ export function ClientPage({ clientId }: { clientId: string }) {
   )
 }
 
-function ProjectRow({ p, onEdit, onOpen }: { p: Project & { seconds: number; charged: number }; onEdit(): void; onOpen(): void }) {
-  const quote = p.quote_amount ? { now: p.charged, of: p.quote_amount, money: true } : p.quoted_hours ? { now: p.seconds / 3600, of: p.quoted_hours, money: false } : null
+/** מצב גבייה של פרויקט, מתוך החיובים והתשלומים שלו */
+function collection(p: ProjectCard): { label: string; tone: '' | 'ok' | 'due' | 'gold'; detail: string } {
+  if (!p.charged && !p.paid) return { label: 'עוד לא חויב', tone: '', detail: 'אין חיובים' }
+  const left = p.charged - p.paid
+  if (left <= 0) return { label: 'שולם', tone: 'ok', detail: `שולם ${money(p.paid)}` }
+  if (p.paid > 0) return { label: 'שולם חלקית', tone: 'due', detail: `נשאר ${money(left)} מתוך ${money(p.charged)}` }
+  return { label: 'ממתין לתשלום', tone: 'due', detail: `חויב ${money(p.charged)}` }
+}
+
+const STAGE_TONE: Record<ProjectStage, string> = { not_started: 'new', in_progress: 'gold', closed: '' }
+
+function ProjectCardView({ p, onOpen, onEdit, onStage }: { p: ProjectCard; onOpen(): void; onEdit(): void; onStage(s: ProjectStage): void }) {
+  const [stageEl, setStageEl] = useState<HTMLElement | null>(null)
+  const col = collection(p)
+  const stages = (Object.keys(PROJECT_STAGES) as ProjectStage[]).filter(s => s !== p.stage)
   return (
-    <div className="cp-proj">
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <button type="button" className="linkish" onClick={onOpen}><b>{p.title}</b>{p.status === 'done' && <span className="pill" style={{ marginInlineStart: 6 }}>הסתיים</span>}</button>
-        <div className="row"><button className="btn small" type="button" onClick={onOpen}>סיכום פרויקט</button><button className="btn small ghost" type="button" onClick={onEdit}>עריכה</button></div>
+    <article className={`pcard panel stage-${p.stage}`}>
+      <header className="pcard-head">
+        <button type="button" className="pcard-title" onClick={onOpen}><h3>{p.title}</h3></button>
+        <button type="button" className={`pill ${STAGE_TONE[p.stage]} pcard-stage`} aria-haspopup="menu" aria-label={`מצב: ${PROJECT_STAGES[p.stage]}. לשינוי`}
+          onClick={e => setStageEl(stageEl ? null : e.currentTarget)}>{PROJECT_STAGES[p.stage]} ▾</button>
+      </header>
+      <div className="pcard-hours">
+        <div><span>הקלטה</span><b className="num">{hours(p.rec_seconds)}</b></div>
+        <div><span>עריכה ומיקס</span><b className="num">{hours(p.edit_seconds)}</b>{p.mix_seconds > 0 && <small>מתוכן מיקס {hours(p.mix_seconds)}</small>}</div>
       </div>
-      <div className="mute" style={{ fontSize: 13 }}>
-        {p.billing_mode ? BILLING_MODES[p.billing_mode] : 'תמחור לפי ההגדרות'}{p.unit_price != null && ` · ${money(p.unit_price)}`}
-        {' · '}{hours(p.seconds)} · חויב {money(p.charged)}
-        {quote && ` · ${quote.money ? `${money(quote.now)} מתוך ${money(quote.of)}` : `${quote.now.toFixed(1)} מתוך ${quote.of} ש׳`}`}
-      </div>
-      {quote && <div className="progress"><i style={{ width: `${Math.min(100, (quote.now / quote.of) * 100)}%` }} /></div>}
-          </div>
+      <dl className="pcard-facts">
+        <div><dt>תורים</dt><dd>{p.upcoming ? <>{p.upcoming} מוזמנים · הבא {when(p.next_appt)}</> : <span className="mute">אין תורים מוזמנים</span>}</dd></div>
+        <div><dt>גבייה</dt><dd><span className={`pill ${col.tone}`}>{col.label}</span> <span className="mute">{col.detail}</span></dd></div>
+      </dl>
+      <footer className="pcard-foot">
+        <button className="btn small" type="button" onClick={onOpen}>לפרויקט</button>
+        <button className="btn small ghost" type="button" onClick={onEdit}>עריכה</button>
+      </footer>
+      {stageEl && <ActionMenu anchor={stageEl} items={stages.map(s => [`סימון: ${PROJECT_STAGES[s]}`, () => onStage(s)] as [string, () => void])} onClose={() => setStageEl(null)} />}
+    </article>
   )
 }

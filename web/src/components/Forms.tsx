@@ -9,7 +9,7 @@ import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours, avaBg
 import { avatar } from '../three/overlay'
 import {
   CLIENT_KINDS, PAY_METHODS, EXPENSE_CATEGORIES, BILLING_MODES, WORK_PICK, workKind,
-  PRODUCT_UNITS,
+  PRODUCT_UNITS, PROJECT_STAGES, type ProjectStage,
   type Client, type ClientType, type Project, type ClientSummary, type ChargePreview, type Appointment, type BillingMode, type Product,
   type Payment, type Expense, type Charge, type TimeEntry,
 } from '../../../shared/types'
@@ -227,7 +227,7 @@ export function ProjectForm({ clientId, project, onClose }: { clientId: string; 
   const f = useForm({
     title: project?.title ?? '', billing_mode: (project?.billing_mode ?? '') as BillingMode | '',
     unit_price: fromAgorot(project?.unit_price), quote_amount: fromAgorot(project?.quote_amount),
-    quoted_hours: project?.quoted_hours?.toString() ?? '', done: project?.status === 'done',
+    quoted_hours: project?.quoted_hours?.toString() ?? '', stage: (project?.stage ?? 'not_started') as ProjectStage, notes: project?.notes ?? '',
   })
   const prods = useData<Product[]>('/products')
   const basis = (prods.data ?? []).filter(p => p.unit === 'hour' || p.unit === 'song' || p.unit === 'project')
@@ -241,8 +241,9 @@ export function ProjectForm({ clientId, project, onClose }: { clientId: string; 
     const payload = {
       title: f.v.title, billing_mode: f.v.billing_mode || null, unit_price: toAgorot(f.v.unit_price),
       quote_amount: toAgorot(f.v.quote_amount), quoted_hours: f.v.quoted_hours ? Number(f.v.quoted_hours) : null,
+      stage: f.v.stage, notes: f.v.notes || null,
     }
-    if (project) await api.patch(`/projects/${project.id}`, { ...payload, status: f.v.done ? 'done' : 'active' })
+    if (project) await api.patch(`/projects/${project.id}`, payload)
     else await api.post('/projects', { ...payload, client_id: clientId })
     bump(); toast('הפרויקט נשמר'); onClose()
   })
@@ -269,7 +270,12 @@ export function ProjectForm({ clientId, project, onClose }: { clientId: string; 
           <label className="field"><span>הצעת מחיר כוללת (₪)</span><input inputMode="decimal" value={f.v.quote_amount} onChange={f.set('quote_amount')} /></label>
           <label className="field"><span>שעות בהצעה</span><input inputMode="decimal" value={f.v.quoted_hours} onChange={f.set('quoted_hours')} /></label>
         </div>
-        {project && <label className="check"><input type="checkbox" checked={f.v.done} onChange={f.set('done')} />הפרויקט הסתיים</label>}
+        <div className="field"><span id="pstage-l">מצב</span>
+          <div className="chips" role="radiogroup" aria-labelledby="pstage-l">
+            {(Object.keys(PROJECT_STAGES) as ProjectStage[]).map(k => <button key={k} type="button" className="chip" role="radio" aria-checked={f.v.stage === k} onClick={() => f.setV(s => ({ ...s, stage: k }))}>{PROJECT_STAGES[k]}</button>)}
+          </div>
+        </div>
+        <label className="field"><span>הערות לפרויקט</span><textarea value={f.v.notes} onChange={f.set('notes')} placeholder="למשל: 9 שירים, דדליין להפצה בפברואר" /></label>
       </FormShell>
     </Modal>
   )
