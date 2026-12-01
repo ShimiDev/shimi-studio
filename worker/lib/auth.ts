@@ -3,7 +3,6 @@
 // בעוגייה HttpOnly + Secure + SameSite=Strict, ובמסד נשמר רק הגיבוב שלו.
 import { Hono, type MiddlewareHandler, type Context } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
-import { createRemoteJWKSet, jwtVerify } from 'jose'
 import type { AppEnv } from '../env'
 import { first, run, nowIso } from './db'
 import { body, str } from './validate'
@@ -79,28 +78,13 @@ async function startSession(c: Context<AppEnv>, username: string) {
 const hasUser = async (db: D1Database) => !!(await first(db, `SELECT 1 AS x FROM auth_users LIMIT 1`))
 
 /**
- * יצירת המשתמש הראשון מותרת רק כשעוד אין משתמש, וגם רק אם הבקשה עברה דרך Cloudflare Access
- * (כלומר עדיין מוגן), או עם קוד הקמה שהוגדר כ-Secret בשם SETUP_CODE. כך אף זר לא יכול
- * "לתפוס" את המערכת בחלון שבין העלייה לבין הגדרת הסיסמה.
+ * יצירת המשתמש הראשון מותרת רק כשעוד אין משתמש, וגם רק עם קוד הקמה שהוגדר כ-Secret
+ * בשם SETUP_CODE (או בפיתוח מקומי). כך אף זר לא יכול "לתפוס" את המערכת.
  */
-let jwks: ReturnType<typeof createRemoteJWKSet> | null = null
-async function passedAccess(c: Context<AppEnv>): Promise<boolean> {
-  const team = c.env.ACCESS_TEAM_DOMAIN
-  const token = c.req.header('Cf-Access-Jwt-Assertion')
-  if (!team || !token) return false
-  jwks ??= createRemoteJWKSet(new URL(`https://${team}/cdn-cgi/access/certs`))
-  const aud = c.env.ACCESS_AUD
-  try {
-    await jwtVerify(token, jwks, { issuer: `https://${team}`, ...(aud ? { audience: aud.split(',').map(a => a.trim()) } : {}) })
-    return true
-  } catch { return false }
-}
-
 async function canSetup(c: Context<AppEnv>, code?: string | null) {
   if (await hasUser(c.env.DB)) return false
   if (isDevBypass(c)) return true
-  if (code && c.env.SETUP_CODE && code.length === c.env.SETUP_CODE.length && sameBytes(enc.encode(code), enc.encode(c.env.SETUP_CODE))) return true
-  return passedAccess(c)
+  return !!(code && c.env.SETUP_CODE && code.length === c.env.SETUP_CODE.length && sameBytes(enc.encode(code), enc.encode(c.env.SETUP_CODE)))
 }
 
 function checkNewCredentials(b: Record<string, unknown>) {
