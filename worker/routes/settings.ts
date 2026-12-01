@@ -8,6 +8,7 @@ const DEFAULTS: Settings = {
   billing_mode: 'hourly', default_rate: 15000, default_song_price: 0, vat_status: 'exempt', vat_rate: 0.18,
   studio_name: 'האולפן של שימי', studio_address: '', studio_phone: '', email_signature: '',
   reminders_enabled: false, reminder_hours: 24,
+  bank_opening_balance: null, bank_opening_date: null, monthly_draw: 0,
 }
 
 export async function getSettings(db: D1Database): Promise<Settings> {
@@ -37,6 +38,7 @@ settings.put('/', async c => {
     if (k in b) updates.push([k, str(b, k, { max }) ?? ''])
   if ('reminders_enabled' in b) updates.push(['reminders_enabled', bool(b, 'reminders_enabled')])
   if ('reminder_hours' in b) updates.push(['reminder_hours', int(b, 'reminder_hours', { required: true, min: 1, max: 72 })])
+  if ('monthly_draw' in b) updates.push(['monthly_draw', int(b, 'monthly_draw', { required: true, min: 0, max: 100_000_000 })])
   if (!updates.length) fail(400, 'אין מה לעדכן')
   await c.env.DB.batch(updates.map(([k, v]) =>
     c.env.DB.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)

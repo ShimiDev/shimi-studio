@@ -15,6 +15,9 @@ import { email } from './routes/email'
 import { products } from './routes/products'
 import { notes } from './routes/notes'
 import { clientTypes } from './routes/clientTypes'
+import { documents, syncRecent } from './routes/documents'
+import { sumitRoutes } from './routes/sumit'
+import { finance, draws } from './routes/finance'
 import { runReminders } from './lib/apptmail'
 import type { Env } from './env'
 
@@ -40,6 +43,10 @@ app.route('/email', email)
 app.route('/products', products)
 app.route('/notes', notes)
 app.route('/client-types', clientTypes)
+app.route('/documents', documents)
+app.route('/sumit', sumitRoutes)
+app.route('/finance', finance)
+app.route('/draws', draws)
 app.route('/', overview)
 
 app.notFound(c => c.json({ error: 'לא נמצא' }, 404))
@@ -54,5 +61,7 @@ export default {
   // כל רבע שעה: תזכורות לתורים שמתקרבים (אם הופעל בהגדרות)
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(runReminders(env).then(r => console.log('reminders', r)))
+    // מסמכים חדשים או שהשתנו בסאמיט (למשל דרישה שנסגרה)
+    ctx.waitUntil(syncRecent(env).then(r => console.log('sumit sync', r)).catch(e => console.error('sumit sync', e)))
   },
 } satisfies ExportedHandler<Env>

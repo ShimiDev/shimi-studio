@@ -170,6 +170,107 @@ export interface Expense {
   vat_amount: number | null
   spent_at: string
   notes: string | null
+  project_id?: string | null
+  project_title?: string | null
+  client_id?: string | null
+  client_name?: string | null
+  file_name?: string | null
+  has_file?: 0 | 1
+}
+
+/** מסמך מסאמיט (הצעת מחיר, דרישת תשלום, קבלה...). סכום באגורות, תמיד חיובי */
+export interface Doc {
+  id: string
+  sumit_id: number | null
+  sumit_type: number
+  number: number | null
+  sumit_customer_id: number | null
+  customer_name: string | null
+  client_id: string | null
+  project_id: string | null
+  doc_date: string
+  due_date: string | null
+  amount: number
+  description: string | null
+  method: PayMethod | null
+  is_draft: 0 | 1
+  is_closed: 0 | 1
+  closed_at: string | null
+  cancelled_at: string | null
+  request_id: string | null
+  cancel_of: string | null
+  payment_id: string | null
+  download_url: string | null
+  payment_url: string | null
+  source: 'system' | 'sumit'
+  created_at: string
+  client_name?: string | null
+  project_title?: string | null
+}
+export interface DocLine { id: string; document_id: string; description: string; quantity: number; unit_price: number; sort: number }
+
+/** סוגי מסמכים בסאמיט */
+export const DOC_TYPES: Record<number, string> = {
+  0: 'חשבונית מס', 1: 'חשבונית מס קבלה', 2: 'קבלה', 3: 'חשבון עסקה', 5: 'חשבונית זיכוי', 6: 'זיכוי חשבונית מס קבלה',
+  7: 'קבלת זיכוי', 12: 'הצעת מחיר', 13: 'דרישת תשלום',
+}
+export type DocIssueType = 'quote' | 'payment_request' | 'receipt'
+export const ISSUE_TYPES: Record<DocIssueType, string> = { quote: 'הצעת מחיר', payment_request: 'דרישת תשלום', receipt: 'קבלה' }
+/** סכום ההכנסה של מסמך: קבלה פלוס, זיכוי מינוס, אחרים אפס */
+export const docIncome = (d: Pick<Doc, 'sumit_type' | 'amount' | 'is_draft'>) =>
+  d.is_draft ? 0 : d.sumit_type === 1 || d.sumit_type === 2 ? d.amount : d.sumit_type === 6 || d.sumit_type === 7 ? -d.amount : 0
+/** דרישת תשלום פתוחה */
+export const docOpen = (d: Doc) => d.sumit_type === 13 && !d.is_draft && !d.is_closed && !d.closed_at && !d.cancelled_at
+/** מצב המסמך במילים */
+export function docStatus(d: Doc): string {
+  if (d.cancelled_at) return 'בוטל'
+  if (d.sumit_type === 13) return docOpen(d) ? 'פתוחה' : 'נסגרה'
+  if (d.sumit_type === 6 || d.sumit_type === 7) return 'זיכוי'
+  return ''
+}
+
+export interface OwnerDraw { id: string; amount: number; drawn_at: string; notes: string | null; created_at: string }
+
+export interface SumitCustomerRow {
+  sumit_id: number
+  name: string | null
+  phone: string | null
+  email: string | null
+  company_number: string | null
+  status: 'pending' | 'linked' | 'created' | 'skipped'
+  client_id: string | null
+  docs?: number
+  suggest_client_id?: string | null
+  suggest_reason?: string | null
+}
+
+export interface SumitStatus { configured: boolean; last_sync: string | null; docs: number; pending: number; unassigned: number; linked: number }
+
+export interface FinanceSummary {
+  from: string
+  to: string
+  income: number
+  expenses: number
+  profit: number
+  /** null כשיש סינון לפי לקוח או פרויקט */
+  draws: number | null
+  future: { amount: number; count: number }
+  quotes: { amount: number; count: number }
+  monthly: { month: string; income: number; expenses: number }[]
+  bank: { balance: number; opening: number; since: string; income: number; expenses: number; draws: number } | null
+  unreceipted: number
+  unassigned: number
+  monthly_draw: number
+}
+
+export interface WorkReport {
+  client: { id: string; name: string; phone: string | null; email: string | null }
+  project: { id: string; title: string } | null
+  from: string | null
+  to: string | null
+  sessions: { id: string; kind: WorkKind; started_at: string; ended_at: string; seconds: number; notes: string | null; project_title: string | null }[]
+  documents: Doc[]
+  generated_at: string
 }
 
 export interface Reminder {
@@ -205,6 +306,11 @@ export interface Settings {
   reminders_enabled: boolean
   /** כמה שעות לפני התור לשלוח תזכורת */
   reminder_hours: number
+  /** יתרת פתיחה בחשבון העסק (אגורות) והתאריך שלה. null = לא הוזנה */
+  bank_opening_balance: number | null
+  bank_opening_date: string | null
+  /** משיכת שכר חודשית קבועה (אגורות). 0 = לא נקבע */
+  monthly_draw: number
 }
 
 export interface Dashboard {

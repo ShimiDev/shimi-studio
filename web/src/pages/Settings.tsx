@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useStore, useData } from '../store'
 import { toAgorot, fromAgorot, money } from '../format'
 import { ApiError } from '../api'
+import { SumitPanel } from '../components/SumitPanel'
 import { BILLING_MODES, PRODUCT_UNITS, type Settings, type BillingMode, type Product, type ProductUnit } from '../../../shared/types'
 
 /** פרטי האולפן שמופיעים בזימונים */
@@ -191,9 +192,10 @@ export function SettingsPage() {
         <div className="panel">
           <h4>חיבורים</h4>
           <div className="row" style={{ justifyContent: 'space-between', padding: '6px 0' }}><span>יומן גוגל</span><span className="pill">בשלב הבא</span></div>
-          <div className="row" style={{ justifyContent: 'space-between', padding: '6px 0' }}><span>הנהלת חשבונות</span><span className="pill">בהמשך</span></div>
+          <div className="row" style={{ justifyContent: 'space-between', padding: '6px 0' }}><span>הנהלת חשבונות (סאמיט)</span><span className="pill ok">למטה</span></div>
           <div className="row" style={{ justifyContent: 'space-between', padding: '6px 0' }}><span>סליקה</span><span className="pill">בהמשך</span></div>
         </div>
+        <SumitPanel data={data} save={save} />
         <StudioPanel data={data} save={save} />
         <EmailPanel data={data} save={save} />
         <DemoPanel />
