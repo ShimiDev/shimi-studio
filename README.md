@@ -43,13 +43,12 @@ npm run dev                         # http://localhost:5173
 2. `npx wrangler d1 create shimi-studio-db` ולהעתיק את ה-`database_id` שחוזר אל `wrangler.jsonc`.
 3. `npm run db:migrate:remote`
 4. `npm run deploy`. הכתובת תהיה בערך `https://shimi-studio.<החשבון>.workers.dev`.
-5. **הגנה בכניסה (Cloudflare Access, חינם):**
-   - בלוח של Cloudflare: Workers & Pages → shimi-studio → Settings → Domains & Routes → ליד `workers.dev` להפעיל **Cloudflare Access**. אפשר גם דרך Zero Trust → Access → Applications → Self-hosted על אותה כתובת.
-   - במדיניות: Allow, Emails = המייל של שימי. הכניסה היא בקוד חד־פעמי למייל.
-   - להכניס את דומיין הצוות (`<team>.cloudflareaccess.com`) ל-`ACCESS_TEAM_DOMAIN` ב-`wrangler.jsonc`. ה-AUD של האפליקציה (`ACCESS_AUD`) רשות ומוסיף בדיקה שהטוקן שייך בדיוק לאפליקציה הזו.
-6. עד שסעיף 5 הושלם, ה-API נעול ומחזיר "המערכת עדיין לא הוגדרה". זה בכוונה.
-
-אבטחה בשתי שכבות: Access עוצר את מי שלא מורשה לפני שהוא מגיע לאתר, וה-Worker בודק בכל בקשה את החתימה של Access. כך גם כתובות תצוגה מקדימה של Cloudflare לא חושפות נתונים.
+5. **כניסה למערכת (שם משתמש וסיסמה):**
+   - בפעם הראשונה המערכת מציגה מסך "בחירת שם משתמש וסיסמה". ההגדרה מותרת רק כשעוד אין סיסמה, ורק אם הבקשה עברה דרך Cloudflare Access (כשהוא עדיין פעיל) או עם קוד הקמה שהוגדר כ-Secret בשם `SETUP_CODE`.
+   - הסיסמה נשמרת רק כגיבוב PBKDF2 (100,000 סבבים, מלח אקראי) בטבלה `auth_users`. החיבור הוא עוגייה `HttpOnly; Secure; SameSite=Strict` ל-30 יום, ובמסד נשמר רק הגיבוב שלה.
+   - הגבלת קצב: 5 ניסיונות שגויים מאותה כתובת ברבע שעה, 50 בסך הכל בשעה.
+   - החלפת סיסמה ויציאה: הגדרות → כניסה למערכת.
+   - שכחתם סיסמה? למחוק את השורה ב-`auth_users` (`npx wrangler d1 execute shimi-studio-db --remote --command "DELETE FROM auth_users"`), להגדיר Secret בשם `SETUP_CODE`, ולהגדיר סיסמה חדשה עם הקוד.
 
 אין במאגר הזה אף סוד. מפתחות עתידיים (יומן גוגל, הנהלת חשבונות) יישמרו עם `npx wrangler secret put`.
 

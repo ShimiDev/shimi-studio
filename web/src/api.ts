@@ -16,6 +16,8 @@ async function req<T>(method: string, path: string, data?: unknown): Promise<T> 
     throw new ApiError('אין חיבור לאינטרנט', 0)
   }
   const json = await res.json().catch(() => null)
+  // החיבור פג או נותק: מחזירים למסך הכניסה
+  if (res.status === 401 && (json as { login?: boolean } | null)?.login) dispatchEvent(new Event('auth:required'))
   if (!res.ok) throw new ApiError((json as { error?: string } | null)?.error ?? 'משהו השתבש', res.status)
   return json as T
 }
