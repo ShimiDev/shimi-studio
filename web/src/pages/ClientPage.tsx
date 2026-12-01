@@ -281,6 +281,11 @@ function ProjectCardView({ p, onOpen, onEdit, onStage }: { p: ProjectCard; onOpe
         <div><span>הקלטה</span><b className="num">{hours(p.rec_seconds)}</b></div>
         <div><span>עריכה ומיקס</span><b className="num">{hours(p.edit_seconds)}</b>{p.mix_seconds > 0 && <small>מתוכן מיקס {hours(p.mix_seconds)}</small>}</div>
       </div>
+      {p.tasks_total > 0 && <div className="pcard-prog" aria-label={`התקדמות: ${p.tasks_done} מתוך ${p.tasks_total} משימות`}>
+        <div className="pcard-prog-t"><span>התקדמות</span><b className="num">{Math.round((p.tasks_done / p.tasks_total) * 100)}%</b>
+          <small className="mute">{p.items_done}/{p.items_total} פריטים הושלמו</small></div>
+        <div className="progress"><i style={{ width: `${(p.tasks_done / p.tasks_total) * 100}%` }} /></div>
+      </div>}
       <dl className="pcard-facts">
         <div><dt>תורים</dt><dd>{p.upcoming ? <>{p.upcoming} מוזמנים · הבא {when(p.next_appt)}</> : <span className="mute">אין תורים מוזמנים</span>}</dd></div>
         <div><dt>גבייה</dt><dd><span className={`pill ${col.tone}`}>{col.label}</span> <span className="mute">{col.detail}</span></dd></div>

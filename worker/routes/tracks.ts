@@ -4,7 +4,8 @@ import type { AppEnv } from '../env'
 import { all, first, run, uid, must, fail, nowIso } from '../lib/db'
 import { body, str, oneOf, bool } from '../lib/validate'
 import { SECONDS_SQL } from './clients'
-import type { Contact, Track } from '../../shared/types'
+import { getSettings } from './settings'
+import type { Contact, Track, TrackTask } from '../../shared/types'
 
 const TRACK_STATUS = ['todo', 'recorded', 'editing', 'done'] as const
 
@@ -64,7 +65,12 @@ export async function projectTracks(db: D1Database, projectId: string): Promise<
        FROM track_contacts tc JOIN tracks t ON t.id = tc.track_id JOIN contacts k ON k.id = tc.contact_id
        WHERE t.project_id = ? ORDER BY k.name`, projectId),
   ])
-  for (const t of rows) t.artists = artists.filter(a => a.track_id === t.id).map(({ track_id: _, ...a }) => a)
+  const tasks = await all<TrackTask>(db,
+    `SELECT k.* FROM track_tasks k JOIN tracks t ON t.id = k.track_id WHERE t.project_id = ? ORDER BY k.sort, k.created_at`, projectId)
+  for (const t of rows) {
+    t.artists = artists.filter(a => a.track_id === t.id).map(({ track_id: _, ...a }) => a)
+    t.tasks = tasks.filter(k => k.track_id === t.id)
+  }
   return rows
 }
 
@@ -89,9 +95,13 @@ tracks.post('/', async c => {
   const contact_id = b.contact_id ? await contactOr404(c.env.DB, str(b, 'contact_id')) : null
   const max = await first<{ m: number }>(c.env.DB, `SELECT COALESCE(MAX(sort),0) AS m FROM tracks WHERE project_id = ?`, project_id)
   const ids = titles.map(() => uid())
+  // כל פריט חדש מקבל את המשימות הקבועות (למשל הקלטה ועריכה)
+  const taskTitles = Array.isArray(b.tasks) ? b.tasks.filter((x): x is string => typeof x === 'string').map(x => x.trim()).filter(Boolean).slice(0, 12)
+    : (await getSettings(c.env.DB)).item_tasks ?? []
   const stmts = titles.flatMap((title, i) => [
     c.env.DB.prepare(`INSERT INTO tracks (id, project_id, title, sort) VALUES (?,?,?,?)`).bind(ids[i], project_id, title, (max?.m ?? 0) + i + 1),
     ...(contact_id ? [c.env.DB.prepare(`INSERT INTO track_contacts (track_id, contact_id) VALUES (?,?)`).bind(ids[i], contact_id)] : []),
+    ...taskTitles.map((k, j) => c.env.DB.prepare(`INSERT INTO track_tasks (id, track_id, title, sort) VALUES (?,?,?,?)`).bind(uid(), ids[i], k.slice(0, 60), j + 1)),
   ])
   await c.env.DB.batch(stmts)
   return c.json({ ids }, 201)
@@ -107,6 +117,60 @@ tracks.patch('/:id', async c => {
   if ('notes' in b) { sets.push('notes = ?'); vals.push(str(b, 'notes', { max: 2000 })) }
   if (!sets.length) fail(400, 'אין מה לעדכן')
   await run(c.env.DB, `UPDATE tracks SET ${sets.join(', ')} WHERE id = ?`, ...vals, id)
+  return c.json({ ok: true })
+})
+
+// ---------- משימות בתוך פריט ----------
+/** המצב של הפריט נגזר מהמשימות: הכל בוצע = מוכן, חלק = בעבודה, כלום = להתחיל */
+async function syncStatus(db: D1Database, trackId: string) {
+  await run(db, `UPDATE tracks SET status = (
+      SELECT CASE WHEN COUNT(*) = 0 THEN tracks.status
+                  WHEN SUM(done_at IS NOT NULL) = COUNT(*) THEN 'done'
+                  WHEN SUM(done_at IS NOT NULL) > 0 THEN 'editing' ELSE 'todo' END
+      FROM track_tasks WHERE track_id = ?1) WHERE id = ?1`, trackId)
+}
+async function taskOr404(db: D1Database, id: string) {
+  return must(await first<TrackTask>(db, `SELECT * FROM track_tasks WHERE id = ?`, id), 'המשימה לא נמצאה')
+}
+
+tracks.post('/:id/tasks', async c => {
+  const id = c.req.param('id')
+  await trackOr404(c.env.DB, id)
+  const b = await body(c.req.raw)
+  const title = str(b, 'title', { required: true, max: 60 })!
+  const max = await first<{ m: number }>(c.env.DB, `SELECT COALESCE(MAX(sort),0) AS m FROM track_tasks WHERE track_id = ?`, id)
+  const tid = uid()
+  await run(c.env.DB, `INSERT INTO track_tasks (id, track_id, title, sort) VALUES (?,?,?,?)`, tid, id, title, (max?.m ?? 0) + 1)
+  await syncStatus(c.env.DB, id)
+  return c.json(await taskOr404(c.env.DB, tid), 201)
+})
+
+/** משימה לכל הפריטים בפרויקט בבת אחת (למשל "מיקס" לכל השירים) */
+tracks.post('/tasks/all', async c => {
+  const b = await body(c.req.raw)
+  const project_id = str(b, 'project_id', { required: true })!
+  const title = str(b, 'title', { required: true, max: 60 })!
+  const list = await all<{ id: string; m: number }>(c.env.DB,
+    `SELECT t.id, COALESCE((SELECT MAX(sort) FROM track_tasks WHERE track_id = t.id),0) AS m FROM tracks t
+     WHERE t.project_id = ? AND NOT EXISTS (SELECT 1 FROM track_tasks k WHERE k.track_id = t.id AND k.title = ?)`, project_id, title)
+  if (list.length) await c.env.DB.batch(list.map(t => c.env.DB.prepare(`INSERT INTO track_tasks (id, track_id, title, sort) VALUES (?,?,?,?)`).bind(uid(), t.id, title, t.m + 1)))
+  for (const t of list) await syncStatus(c.env.DB, t.id)
+  return c.json({ added: list.length })
+})
+
+tracks.patch('/tasks/:tid', async c => {
+  const k = await taskOr404(c.env.DB, c.req.param('tid'))
+  const b = await body(c.req.raw)
+  if ('title' in b) await run(c.env.DB, `UPDATE track_tasks SET title = ? WHERE id = ?`, str(b, 'title', { required: true, max: 60 }), k.id)
+  if ('done' in b) await run(c.env.DB, `UPDATE track_tasks SET done_at = ? WHERE id = ?`, bool(b, 'done') ? nowIso() : null, k.id)
+  await syncStatus(c.env.DB, k.track_id)
+  return c.json(await taskOr404(c.env.DB, k.id))
+})
+
+tracks.delete('/tasks/:tid', async c => {
+  const k = await taskOr404(c.env.DB, c.req.param('tid'))
+  await run(c.env.DB, `DELETE FROM track_tasks WHERE id = ?`, k.id)
+  await syncStatus(c.env.DB, k.track_id)
   return c.json({ ok: true })
 })
 

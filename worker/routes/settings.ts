@@ -9,6 +9,7 @@ const DEFAULTS: Settings = {
   studio_name: 'האולפן של שימי', studio_address: '', studio_phone: '', email_signature: '',
   reminders_enabled: false, reminder_hours: 24,
   bank_opening_balance: null, bank_opening_date: null, monthly_draw: 0,
+  item_tasks: ['הקלטה', 'עריכה'],
 }
 
 export async function getSettings(db: D1Database): Promise<Settings> {
@@ -39,6 +40,12 @@ settings.put('/', async c => {
   if ('reminders_enabled' in b) updates.push(['reminders_enabled', bool(b, 'reminders_enabled')])
   if ('reminder_hours' in b) updates.push(['reminder_hours', int(b, 'reminder_hours', { required: true, min: 1, max: 72 })])
   if ('monthly_draw' in b) updates.push(['monthly_draw', int(b, 'monthly_draw', { required: true, min: 0, max: 100_000_000 })])
+  if ('item_tasks' in b) {
+    // משימות קבועות לכל פריט חדש בפרויקט
+    const list = Array.isArray(b.item_tasks) ? b.item_tasks.filter((x): x is string => typeof x === 'string').map(x => x.trim()).filter(Boolean) : []
+    if (list.length > 12 || list.some(x => x.length > 60)) fail(400, 'עד 12 משימות, כל אחת עד 60 תווים')
+    updates.push(['item_tasks', [...new Set(list)]])
+  }
   if (!updates.length) fail(400, 'אין מה לעדכן')
   await c.env.DB.batch(updates.map(([k, v]) =>
     c.env.DB.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
