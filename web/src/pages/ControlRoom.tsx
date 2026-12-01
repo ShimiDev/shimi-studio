@@ -9,7 +9,7 @@ import { api } from '../api'
 import { createLiveRoom, type LiveRoom } from '../three/liveRoom'
 import { hasWebGL } from '../three/character'
 import { avatar } from '../three/overlay'
-import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken } from '../format'
+import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken, avaBg } from '../format'
 import { entrySeconds } from '../../../shared/time'
 import { WorkMenu } from '../components/WorkMenu'
 import { QuickNote } from '../components/QuickNote'
@@ -238,7 +238,7 @@ function ClientPanel({ d, onAction }: { d: Detail; onAction(a: Dialog): void }) 
     <div className="panel">
       <h4>בחדר עכשיו <button className="btn small ghost" type="button" onClick={() => onAction('edit')}>עריכה</button></h4>
       <div className="client-top">
-        {img && <img src={img} alt="" style={{ background: `linear-gradient(160deg, ${c.color_a}33, ${c.color_b}44)` }} />}
+        {img && <img src={img} alt="" style={{ background: avaBg(c) }} />}
         <div><h3>{c.name}</h3><div className="mute" style={{ fontSize: 13 }}>{[c.project_title, CLIENT_KINDS[c.kind]].filter(Boolean).join(' · ')}</div></div>
       </div>
       <div className="kv">

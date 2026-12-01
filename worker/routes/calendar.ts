@@ -6,9 +6,28 @@ import { body, str, iso, oneOf } from '../lib/validate'
 import type { Appointment, Reminder } from '../../shared/types'
 import { sendApptMail } from '../lib/apptmail'
 
-const APPT_SQL = `SELECT a.*, c.name AS client_name, c.color_a, c.email AS client_email FROM appointments a LEFT JOIN clients c ON c.id = a.client_id`
+const APPT_SQL = `SELECT a.*, c.name AS client_name, c.color_a, c.email AS client_email, p.title AS project_title FROM appointments a LEFT JOIN clients c ON c.id = a.client_id LEFT JOIN projects p ON p.id = a.project_id`
 
 export const appointments = new Hono<AppEnv>()
+
+/** אין שני תורים באותו זמן: מחזיר שגיאה עם התור שכבר תופס את המשבצת */
+async function assertFree(db: D1Database, starts: string, ends: string, excludeId: string | null) {
+  const hit = await first<{ starts_at: string; ends_at: string; who: string | null }>(db,
+    `SELECT a.starts_at, a.ends_at, COALESCE(c.name, a.title) AS who FROM appointments a LEFT JOIN clients c ON c.id = a.client_id
+     WHERE a.status != 'cancelled' AND a.starts_at < ? AND a.ends_at > ? AND a.id IS NOT ? ORDER BY a.starts_at LIMIT 1`, ends, starts, excludeId)
+  if (!hit) return
+  const t = (x: string) => new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' }).format(new Date(x))
+  const d = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', weekday: 'long', day: 'numeric', month: 'numeric' }).format(new Date(hit.starts_at))
+  fail(409, `הזמן הזה תפוס: ${hit.who ?? 'תור אחר'} ב${d}, ${t(hit.starts_at)}–${t(hit.ends_at)}. בחרו זמן אחר.`)
+}
+
+/** פרויקט לתור: חייב להיות של אותו לקוח */
+async function checkProject(db: D1Database, projectId: string | null, clientId: string | null) {
+  if (!projectId) return null
+  if (!clientId) fail(400, 'אי אפשר לשייך פרויקט לתור בלי לקוח')
+  must(await first(db, `SELECT id FROM projects WHERE id = ? AND client_id = ?`, projectId, clientId), 'הפרויקט לא נמצא אצל הלקוח הזה')
+  return projectId
+}
 
 appointments.get('/', async c => {
   const from = c.req.query('from'); const to = c.req.query('to')
@@ -24,16 +43,15 @@ appointments.post('/', async c => {
   if (ends <= starts) fail(400, 'שעת הסיום חייבת להיות אחרי שעת ההתחלה')
   const client_id = str(b, 'client_id')
   if (client_id) must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, client_id), 'הלקוח לא נמצא')
-  // מזהירים על חפיפה, אבל לא חוסמים: לפעמים זה בכוונה
-  const overlap = await first<{ n: number }>(c.env.DB,
-    `SELECT COUNT(*) AS n FROM appointments WHERE status = 'scheduled' AND starts_at < ? AND ends_at > ?`, ends, starts)
+  const project_id = await checkProject(c.env.DB, str(b, 'project_id'), client_id)
+  await assertFree(c.env.DB, starts, ends, null)
   const id = uid()
   await run(c.env.DB,
     `INSERT INTO appointments (id, client_id, project_id, title, kind, starts_at, ends_at, notes) VALUES (?,?,?,?,?,?,?,?)`,
-    id, client_id, str(b, 'project_id'), str(b, 'title', { max: 160 }), str(b, 'kind', { max: 40 }) ?? 'recording',
+    id, client_id, project_id, str(b, 'title', { max: 160 }), str(b, 'kind', { max: 40 }) ?? 'recording',
     starts, ends, str(b, 'notes', { max: 2000 }))
   const appt = await first<Appointment>(c.env.DB, `${APPT_SQL} WHERE a.id = ?`, id)
-  return c.json({ ...appt, overlap: (overlap?.n ?? 0) > 0 }, 201)
+  return c.json(appt, 201)
 })
 
 appointments.patch('/:id', async c => {
@@ -43,17 +61,24 @@ appointments.patch('/:id', async c => {
   const starts = iso(b, 'starts_at') ?? cur.starts_at
   const ends = iso(b, 'ends_at') ?? cur.ends_at
   if (ends <= starts) fail(400, 'שעת הסיום חייבת להיות אחרי שעת ההתחלה')
+  const status = 'status' in b ? oneOf(b, 'status', ['scheduled', 'done', 'cancelled'] as const) : cur.status
+  // בודקים חפיפה רק כשהזמן זז או כשתור מבוטל חוזר, כדי שתורים ישנים לא ייחסמו מעריכה רגילה
+  const moved = starts !== cur.starts_at || ends !== cur.ends_at || (cur.status === 'cancelled' && status !== 'cancelled')
+  if (moved && status !== 'cancelled') await assertFree(c.env.DB, starts, ends, id)
   const newClient = 'client_id' in b ? str(b, 'client_id') : cur.client_id
   if (newClient && newClient !== cur.client_id) must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, newClient), 'הלקוח לא נמצא')
   // הלקוח התחלף: הזימון הקודם שייך ללקוח אחר, אז מתחילים מחדש (עדכון לא יישלח לכתובת הישנה)
   if (newClient !== cur.client_id) await run(c.env.DB, `UPDATE appointments SET invite_email = NULL, invite_sent_at = NULL, reminder_sent_at = NULL, invite_seq = invite_seq + 1 WHERE id = ?`, id)
+  // פרויקט: נשאר כמו שהיה אם לא נשלח, אבל מתנקה אם הלקוח התחלף
+  const project_id = 'project_id' in b ? await checkProject(c.env.DB, str(b, 'project_id'), newClient)
+    : newClient === cur.client_id ? cur.project_id : null
   await run(c.env.DB,
-    `UPDATE appointments SET client_id = ?, title = ?, kind = ?, starts_at = ?, ends_at = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?`,
-    'client_id' in b ? str(b, 'client_id') : cur.client_id,
+    `UPDATE appointments SET client_id = ?, project_id = ?, title = ?, kind = ?, starts_at = ?, ends_at = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?`,
+    newClient, project_id,
     'title' in b ? str(b, 'title', { max: 160 }) : cur.title,
     'kind' in b ? (str(b, 'kind', { max: 40 }) ?? 'recording') : cur.kind,
     starts, ends,
-    'status' in b ? oneOf(b, 'status', ['scheduled', 'done', 'cancelled'] as const) : cur.status,
+    status,
     'notes' in b ? str(b, 'notes', { max: 2000 }) : cur.notes,
     nowIso(), id)
   return c.json(await first<Appointment>(c.env.DB, `${APPT_SQL} WHERE a.id = ?`, id))

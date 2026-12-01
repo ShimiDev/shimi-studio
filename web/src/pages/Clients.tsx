@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, useData } from '../store'
 import { avatar, walkOut, walkBack } from '../three/overlay'
-import { money, hours, when } from '../format'
+import { money, hours, when, avaBg, activeProjects } from '../format'
 import { ClientForm } from '../components/Forms'
 import { WorkMenu } from '../components/WorkMenu'
 import { CLIENT_KINDS, workKind, type ClientSummary } from '../../../shared/types'
@@ -23,7 +23,7 @@ export function ClientsPage() {
   const term = q.trim()
   const list = useMemo(() => (data ?? []).filter(c => {
     const q = term
-    if (q && !c.name.includes(q) && !(c.project_title ?? '').includes(q) && !(c.phone ?? '').includes(q)) return false
+    if (q && !c.name.includes(q) && !(c.project_titles ?? '').includes(q) && !(c.phone ?? '').includes(q)) return false
     if (filter === 'today') return !!c.today
     if (filter === 'due') return c.balance > 0
     if (filter === 'new') return isNew(c)
@@ -77,14 +77,14 @@ export function ClientsPage() {
               role="button" tabIndex={0} aria-label={`כרטיס הלקוח של ${c.name}`}
               onClick={e => !(e.target as HTMLElement).closest('.quick, .go') && go({ page: 'client', clientId: c.id })}
               onKeyDown={e => e.key === 'Enter' && e.target === e.currentTarget && go({ page: 'client', clientId: c.id })}>
-              <div className={`ava${inRoom === c.id ? ' empty' : ''}`} style={{ background: `linear-gradient(160deg, ${c.color_a}33, ${c.color_b}44)` }}
+              <div className={`ava${inRoom === c.id ? ' empty' : ''}`} style={{ background: avaBg(c) }}
                 title={inRoom === c.id ? `${c.name} בחדר עכשיו` : undefined}>
                 {inRoom === c.id ? <span className="ava-out">בחדר</span> : img && <img src={img} alt="" />}
                 <div className="eq"><span /><span /><span /><span /></div>
               </div>
               <div>
                 <h3>{c.name}</h3>
-                <div className="sub">{[c.project_title, CLIENT_KINDS[c.kind]].filter(Boolean).join(' · ')}</div>
+                <div className="sub">{[CLIENT_KINDS[c.kind], activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
                 <div className="sub">תור הבא: {when(c.next_appt)}</div>
               </div>
               <div className="meta">

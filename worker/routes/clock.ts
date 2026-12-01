@@ -77,6 +77,17 @@ clock.post('/room/leave', async c => {
   return c.json({ client_id: null })
 })
 
+/** אם ללקוח יש עכשיו תור (שעה לפני עד סוף התור) עם פרויקט פעיל, הסשן הולך לפרויקט של התור */
+async function apptProject(db: D1Database, clientId: string | null): Promise<string | null> {
+  if (!clientId) return null
+  const now = Date.now()
+  const r = await first<{ id: string }>(db,
+    `SELECT p.id FROM appointments a JOIN projects p ON p.id = a.project_id AND p.status = 'active'
+     WHERE a.client_id = ? AND a.status = 'scheduled' AND a.starts_at <= ? AND a.ends_at >= ?
+     ORDER BY a.starts_at DESC LIMIT 1`, clientId, new Date(now + 3600e3).toISOString(), new Date(now).toISOString())
+  return r?.id ?? null
+}
+
 /**
  * מתחיל שעון. אם שעון אחר רץ, הוא נשמר ונסגר באותה פעולה (batch = טרנזקציה).
  * recording + is_client_present = REC (הנתונים מוסתרים). recording בלי לקוח = סשן פרטי.
@@ -88,7 +99,7 @@ clock.post('/start', async c => {
   const present = kind === 'recording' && !!client_id && bool(b, 'is_client_present')
   if (kind !== 'recording' && !client_id) fail(400, 'שעון עבודה צריך לקוח')
   if (client_id) must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, client_id), 'הלקוח לא נמצא')
-  const project_id = str(b, 'project_id') ?? await defaultProject(c.env.DB, client_id)
+  const project_id = str(b, 'project_id') ?? await apptProject(c.env.DB, client_id) ?? await defaultProject(c.env.DB, client_id)
   await checkProject(c.env.DB, project_id, client_id)
 
   const now = nowIso()

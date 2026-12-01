@@ -74,3 +74,14 @@ export function fromLocalInput(v: string): string {
   const o2 = tzOffsetMinutes(new Date(guess - o1 * 60000))
   return new Date(guess - o2 * 60000).toISOString()
 }
+
+/** רקע מאחורי הדמות: הלוגו של הלקוח (אם יש) מעל מעבר הצבעים שלו */
+export function avaBg(c: { id: string; color_a: string; color_b: string; logo_at?: string | null }, a = '33', b = '44'): string {
+  const grad = `linear-gradient(160deg, ${c.color_a}${a}, ${c.color_b}${b})`
+  return c.logo_at ? `url("/api/clients/${c.id}/logo?v=${encodeURIComponent(c.logo_at)}") center / cover no-repeat, ${grad}` : grad
+}
+
+/** "פרויקט פעיל אחד" / "3 פרויקטים פעילים" / null */
+export function activeProjects(n: number | null | undefined): string | null {
+  return !n ? null : n === 1 ? 'פרויקט פעיל אחד' : `${n} פרויקטים פעילים`
+}

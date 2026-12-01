@@ -21,7 +21,7 @@ const app = new Hono<AppEnv>().basePath('/api')
 
 app.use('*', requireAccess)
 // הנתונים פרטיים: לא שומרים אותם בשום מטמון בדרך
-app.use('*', async (c, next) => { await next(); c.header('Cache-Control', 'no-store') })
+app.use('*', async (c, next) => { await next(); if (!c.res.headers.has('Cache-Control')) c.header('Cache-Control', 'no-store') })
 
 app.get('/health', c => c.json({ ok: true }))
 app.route('/clients', clients)
