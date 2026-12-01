@@ -40,7 +40,7 @@ function lum(r: number, g: number, b: number) { return (.2126 * r + .7152 * g + 
 
 /** ציור הלוגו על בד שקוף, ברוחב ההדפס. לוגו כהה על חולצה כהה (או בהיר על בהירה) מקבל מדבקה עגולה ברקע כדי שייראה */
 function paint(img: HTMLImageElement, shirt: string): THREE.Texture {
-  const W = 512, H = 440 // באותו יחס כמו אזור ההדפס על החזה (קשת ברוחב .28, גובה .24), כדי שהלוגו לא יימתח
+  const W = 512, H = 340 // באותו יחס כמו אזור ההדפס על החזה (קשת ברוחב ~.47, גובה .32), כדי שהלוגו לא יימתח
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H
   const x = cv.getContext('2d')!
   const iw = img.naturalWidth || 256, ih = img.naturalHeight || 256
@@ -53,11 +53,11 @@ function paint(img: HTMLImageElement, shirt: string): THREE.Texture {
   const logoL = n ? sum / n : .5
   const c = new THREE.Color(shirt), shirtL = lum(c.r * 255, c.g * 255, c.b * 255)
   const needsPatch = clear > 48 * 48 * .08 && Math.abs(logoL - shirtL) < .3
-  const box = H * (needsPatch ? .62 : .9), k = Math.min(box / iw, box / ih), w = iw * k, h = ih * k
+  const k = Math.min(H * (needsPatch ? .8 : .98) / ih, W * (needsPatch ? .72 : .8) / iw), w = iw * k, h = ih * k
   const cx = W / 2, cy = H / 2
   if (needsPatch) {
     x.fillStyle = shirtL < .5 ? '#f6f4ef' : '#1b1830'
-    x.beginPath(); x.arc(cx, cy, H * .47, 0, Math.PI * 2); x.fill()
+    x.beginPath(); x.roundRect(cx - w / 2 - H * .08, cy - h / 2 - H * .08, w + H * .16, h + H * .16, H * .14); x.fill()
   }
   x.save(); x.translate(cx, cy)
   if (!needsPatch && clear < 48 * 48 * .08) {
