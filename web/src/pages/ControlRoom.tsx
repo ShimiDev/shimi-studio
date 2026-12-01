@@ -11,7 +11,6 @@ import { hasWebGL } from '../three/character'
 import { avatar } from '../three/overlay'
 import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken, avaBg, noteWhere } from '../format'
 import { entrySeconds } from '../../../shared/time'
-import { WorkMenu } from '../components/WorkMenu'
 import { Combo } from '../components/Combo'
 import { QuickNote } from '../components/QuickNote'
 import { SessionTitle } from '../components/SessionTitle'
@@ -50,7 +49,6 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   const projectId = activeProjects.some(p => p.id === pickedProject) ? pickedProject : activeProjects[0]?.id ?? ''
   const c = detail.data?.client.id === clientId ? detail.data?.client : undefined
   const [dialog, setDialog] = useState<Dialog>(null)
-  const [menuEl, setMenuEl] = useState<HTMLElement | null>(null)
   const [noteEl, setNoteEl] = useState<HTMLElement | null>(null)
 
   // הדמות בחלון צריכה רק צבעים. בזמן REC לוקחים אותם מהשעון ולא מהנתונים המוסתרים
@@ -100,10 +98,11 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
     S.startClock(kind, clientId ?? null, { ...opts, title: pendingTitle || null }); setPendingTitle('')
   }
   const rec = () => isRec ? S.stopClock() : start('recording', { present: !!clientId, projectId: clientId ? projectId || null : null })
-  const workBtn = (el: HTMLElement) => {
-    if (working) { S.stopClock(); return }
-    if (!clientId) { S.toast('בחרו קודם לקוח, ואז הפעילו שעון עבודה'); return }
-    setMenuEl(el)
+  // עריכה / מיקס: לחיצה מתחילה שעון עבודה (בלי שהלקוח בחדר), לחיצה נוספת עוצרת
+  const workBtn = (k: 'edit' | 'mix') => {
+    if (working && clock!.kind === k) { S.stopClock(); return }
+    if (!clientId) { S.toast(`בחרו קודם לקוח, ואז לחצו ${workKind(k).label}`); return }
+    start(k, { projectId: projectId || null })
   }
   const name = c?.name ?? (clock?.client_id === clientId ? clock?.client_name : null)
   // הערה מהסשן: נשמרת על הלקוח שבחדר, ועל השעון אם הוא רץ עליו (או על סשן פרטי)
@@ -182,15 +181,26 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
                 </select>
               )}</div>
             <div className="rectime">{fmtClock(deskTime)}</div>
-            {!isRec && (
-              <button className="workbtn" type="button" onClick={e => workBtn(e.currentTarget)}>
-                <span className="wdot" />{working ? `עצור ${workKind(clock!.kind).label}` : 'שעון עבודה'}
-              </button>
-            )}
             {(isRec || working) && (
               <button className="btn small ghost" type="button" onClick={clock!.paused_at ? S.resumeClock : S.pauseClock}>{clock!.paused_at ? '▶ המשך' : '❚❚ השהיה'}</button>
             )}
-            <button className="recbtn" type="button" onClick={rec} aria-label={isRec ? 'עצירת הקלטה' : clientId ? `התחלת הקלטה עם ${name ?? 'הלקוח'}` : 'התחלת סשן פרטי'}>{isRec ? '■' : 'REC'}</button>
+            {/* שלושה לחצנים: הקלטה (הלקוח בחדר), עריכה ומיקס (שעון עבודה). הלחצן שרץ הופך לעצירה */}
+            <div className="kbtns" role="group" aria-label="שעון">
+              <button className={`recbtn kbtn ${isRec ? 'on' : ''}`} type="button" onClick={rec} aria-pressed={isRec}
+                aria-label={isRec ? 'עצירת הקלטה' : clientId ? `התחלת הקלטה עם ${name ?? 'הלקוח'}` : 'התחלת סשן פרטי'}>
+                {isRec ? <span className="kstop" aria-hidden="true" /> : <span className="kdot" aria-hidden="true" />}<b>{isRec ? 'עצירה' : 'הקלטה'}</b>
+              </button>
+              {(['edit', 'mix'] as const).map(k => {
+                const on = working && clock!.kind === k
+                return (
+                  <button key={k} className={`kbtn work ${on ? 'on' : ''}`} type="button" onClick={() => workBtn(k)} aria-pressed={on}
+                    style={{ ['--kc' as string]: workKind(k).color }}
+                    aria-label={on ? `עצירת ${workKind(k).label}` : `התחלת ${workKind(k).label}${name ? ` ל${name}` : ''}`}>
+                    {on ? <span className="kstop" aria-hidden="true" /> : <span className="kdot" aria-hidden="true" />}<b>{on ? 'עצירה' : workKind(k).label}</b>
+                  </button>
+                )
+              })}
+            </div>
             {canNote && (
               <button className="btn small notebtn" type="button" aria-haspopup="dialog" aria-expanded={!!noteEl}
                 onClick={e => setNoteEl(noteEl ? null : e.currentTarget)}>
@@ -235,7 +245,6 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
       {noteEl && canNote && <QuickNote anchor={noteEl} clientId={clientId ?? null} entryId={noteEntry}
         title={isRec ? (isSolo ? 'הערה לסשן הפרטי' : `הערה מההקלטה של ${clock?.client_name ?? ''}`) : `הערה על ${name ?? 'הלקוח'}`}
         onClose={() => setNoteEl(null)} />}
-      {menuEl && clientId && <WorkMenu anchor={menuEl} title={`שעון עבודה ל${name ?? ''}`} onClose={() => setMenuEl(null)} onPick={k => start(k, { projectId: projectId || null })} />}
       {dialog === 'pay' && <PaymentForm clientId={clientId} onClose={() => setDialog(null)} />}
       {dialog === 'charge' && clientId && <ChargeForm clientId={clientId} onClose={() => setDialog(null)} />}
       {dialog === 'appt' && <AppointmentForm clientId={clientId} onClose={() => setDialog(null)} />}
