@@ -365,11 +365,8 @@ export interface Settings {
   bank_opening_date: string | null
   /** משיכת שכר חודשית קבועה (אגורות). 0 = לא נקבע */
   monthly_draw: number
-<<<<<<< HEAD
-=======
   /** משימות שנוספות לכל פריט חדש בפרויקט (למשל הקלטה, עריכה) */
   item_tasks: string[]
->>>>>>> origin/main
 }
 
 export interface Dashboard {
