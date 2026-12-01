@@ -9,15 +9,16 @@ import { api } from '../api'
 import { createLiveRoom, type LiveRoom } from '../three/liveRoom'
 import { hasWebGL } from '../three/character'
 import { avatar } from '../three/overlay'
-import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken, avaBg } from '../format'
+import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken, avaBg, noteWhere } from '../format'
 import { entrySeconds } from '../../../shared/time'
 import { WorkMenu } from '../components/WorkMenu'
 import { Combo } from '../components/Combo'
 import { QuickNote } from '../components/QuickNote'
+import { SessionTitle } from '../components/SessionTitle'
 import { PaymentForm, ChargeForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm, clientItems } from '../components/Forms'
 import {
   CLIENT_KINDS, workKind,
-  type ClientSummary, type Dashboard, type Note, type Project, type TimeEntry, type Charge, type Payment, type Appointment, type Client,
+  type ClientSummary, type WorkKind, type Dashboard, type Note, type Project, type TimeEntry, type Charge, type Payment, type Appointment, type Client,
 } from '../../../shared/types'
 
 interface Detail {
@@ -93,7 +94,12 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   }
 
   // ---------- פעולות ----------
-  const rec = () => isRec ? S.stopClock() : S.startClock('recording', clientId ?? null, { present: !!clientId, projectId: clientId ? projectId || null : null })
+  // כותרת לסשן הבא, לפני שלוחצים REC או שעון עבודה. בלי כותרת: השרת לוקח את כותרת התור של עכשיו
+  const [pendingTitle, setPendingTitle] = useState('')
+  const start = (kind: WorkKind, opts: { present?: boolean; projectId?: string | null }) => {
+    S.startClock(kind, clientId ?? null, { ...opts, title: pendingTitle || null }); setPendingTitle('')
+  }
+  const rec = () => isRec ? S.stopClock() : start('recording', { present: !!clientId, projectId: clientId ? projectId || null : null })
   const workBtn = (el: HTMLElement) => {
     if (working) { S.stopClock(); return }
     if (!clientId) { S.toast('בחרו קודם לקוח, ואז הפעילו שעון עבודה'); return }
@@ -137,12 +143,12 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
               {!!privSessions.data?.length && <>
                 <h4 style={{ marginTop: 14 }}>סשנים פרטיים אחרונים</h4>
                 {privSessions.data.slice(0, 5).map(t => <div key={t.id} className="rem" style={{ gridTemplateColumns: '1fr auto' }}>
-                  <span>{workKind(t.kind).label} · {spoken(entrySeconds(t))}<small>{date(t.started_at)} {time(t.started_at)}</small></span>
+                  <span>{workKind(t.kind).label}{t.title ? ` · ${t.title}` : ""} · {spoken(entrySeconds(t))}<small>{date(t.started_at)} {time(t.started_at)}</small></span>
                   <button className="btn small ghost" type="button" onClick={async () => { if (!confirm('למחוק את הסשן הפרטי?')) return; try { await api.del(`/time/${t.id}`); privSessions.reload(); S.bump() } catch (e) { S.fail(e) } }}>מחיקה</button></div>)}
               </>}
               {!!privNotes.data?.length && <>
                 <h4 style={{ marginTop: 14 }}>הערות מסשנים פרטיים</h4>
-                {privNotes.data.slice(0, 5).map(n => <div key={n.id} className="rem" style={{ gridTemplateColumns: "1fr auto" }}><span>{n.text}<small>{date(n.created_at)}</small></span>
+                {privNotes.data.slice(0, 5).map(n => <div key={n.id} className="rem" style={{ gridTemplateColumns: "1fr auto" }}><span>{n.text}<small>{date(n.created_at)}{noteWhere(n) ? ` · ${noteWhere(n)}` : ''}</small></span>
                   <button className="btn small ghost" type="button" onClick={async () => { if (!confirm('למחוק את ההערה?')) return; try { await api.del(`/notes/${n.id}`); privNotes.reload() } catch (e) { S.fail(e) } }}>מחיקה</button></div>)}
               </>}
             </div>
@@ -165,7 +171,11 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
             </div>
           </div>
           <div className="desk" style={working ? { ['--wc' as string]: workKind(clock!.kind).color } : undefined}>
-            <div className="recinfo"><b>{deskTitle}</b><small>{deskSub}</small>
+            <div className="recinfo"><b>{deskTitle}</b>
+              {(isRec || working)
+                ? <SessionTitle value={clock!.title} onSave={S.setClockTitle} placeholder="+ כותרת לסשן" className="desk-title" />
+                : !otherWork && <SessionTitle value={pendingTitle} onSave={setPendingTitle} placeholder="+ כותרת לסשן" className="desk-title" />}
+              <small>{deskSub}</small>
               {!isRec && !working && activeProjects.length > 1 && (
                 <select className="cp-proj-pick desk-proj" aria-label="לאיזה פרויקט נכנס הסשן" value={projectId} onChange={e => setPickedProject(e.target.value)}>
                   {activeProjects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
@@ -225,7 +235,7 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
       {noteEl && canNote && <QuickNote anchor={noteEl} clientId={clientId ?? null} entryId={noteEntry}
         title={isRec ? (isSolo ? 'הערה לסשן הפרטי' : `הערה מההקלטה של ${clock?.client_name ?? ''}`) : `הערה על ${name ?? 'הלקוח'}`}
         onClose={() => setNoteEl(null)} />}
-      {menuEl && clientId && <WorkMenu anchor={menuEl} title={`שעון עבודה ל${name ?? ''}`} onClose={() => setMenuEl(null)} onPick={k => S.startClock(k, clientId, { projectId: projectId || null })} />}
+      {menuEl && clientId && <WorkMenu anchor={menuEl} title={`שעון עבודה ל${name ?? ''}`} onClose={() => setMenuEl(null)} onPick={k => start(k, { projectId: projectId || null })} />}
       {dialog === 'pay' && <PaymentForm clientId={clientId} onClose={() => setDialog(null)} />}
       {dialog === 'charge' && clientId && <ChargeForm clientId={clientId} onClose={() => setDialog(null)} />}
       {dialog === 'appt' && <AppointmentForm clientId={clientId} onClose={() => setDialog(null)} />}

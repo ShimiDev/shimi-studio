@@ -77,15 +77,15 @@ clock.post('/room/leave', async c => {
   return c.json({ client_id: null })
 })
 
-/** אם ללקוח יש עכשיו תור (שעה לפני עד סוף התור) עם פרויקט פעיל, הסשן הולך לפרויקט של התור */
-async function apptProject(db: D1Database, clientId: string | null): Promise<string | null> {
+/** התור של הלקוח עכשיו (שעה לפני עד סוף התור): ממנו לוקחים פרויקט, רצועה וכותרת לסשן */
+async function currentAppt(db: D1Database, clientId: string | null) {
   if (!clientId) return null
   const now = Date.now()
-  const r = await first<{ id: string }>(db,
-    `SELECT p.id FROM appointments a JOIN projects p ON p.id = a.project_id AND p.status = 'active'
+  return first<{ project_id: string | null; track_id: string | null; title: string | null }>(db,
+    `SELECT p.id AS project_id, a.track_id, COALESCE(a.title, t.title) AS title FROM appointments a
+     LEFT JOIN projects p ON p.id = a.project_id AND p.status = 'active' LEFT JOIN tracks t ON t.id = a.track_id
      WHERE a.client_id = ? AND a.status = 'scheduled' AND a.starts_at <= ? AND a.ends_at >= ?
      ORDER BY a.starts_at DESC LIMIT 1`, clientId, new Date(now + 3600e3).toISOString(), new Date(now).toISOString())
-  return r?.id ?? null
 }
 
 /**
@@ -99,8 +99,13 @@ clock.post('/start', async c => {
   const present = kind === 'recording' && !!client_id && bool(b, 'is_client_present')
   if (kind !== 'recording' && !client_id) fail(400, 'שעון עבודה צריך לקוח')
   if (client_id) must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, client_id), 'הלקוח לא נמצא')
-  const project_id = str(b, 'project_id') ?? await apptProject(c.env.DB, client_id) ?? await defaultProject(c.env.DB, client_id)
+  const appt = await currentAppt(c.env.DB, client_id)
+  const project_id = str(b, 'project_id') ?? appt?.project_id ?? await defaultProject(c.env.DB, client_id)
   await checkProject(c.env.DB, project_id, client_id)
+  // כותרת: מה שנכתב, אחרת כותרת התור של עכשיו (אם הוא באותו פרויקט)
+  const sameAppt = appt && appt.project_id === project_id
+  const title = str(b, 'title', { max: 160 }) ?? (sameAppt ? appt.title : null)
+  const track_id = sameAppt ? appt.track_id : null
 
   const now = nowIso()
   const prev = await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE ended_at IS NULL`)
@@ -109,8 +114,8 @@ clock.post('/start', async c => {
       c.env.DB.prepare(CLOSE_PAUSE_SQL).bind(now),
       c.env.DB.prepare(STOP_SQL).bind(now),
       c.env.DB.prepare(
-        `INSERT INTO time_entries (id, client_id, project_id, kind, is_client_present, started_at) VALUES (?,?,?,?,?,?)`,
-      ).bind(uid(), client_id, project_id, kind, present ? 1 : 0, now),
+        `INSERT INTO time_entries (id, client_id, project_id, track_id, kind, is_client_present, started_at, title) VALUES (?,?,?,?,?,?,?,?)`,
+      ).bind(uid(), client_id, project_id, track_id, kind, present ? 1 : 0, now, title),
     ])
   } catch (e) {
     // האינדקס הייחודי עצר שעון כפול (למשל לחיצה כפולה משני מכשירים)
@@ -171,9 +176,9 @@ time.post('/', async c => {
   await checkProject(c.env.DB, project_id, client_id)
   const id = uid()
   await run(c.env.DB,
-    `INSERT INTO time_entries (id, client_id, project_id, kind, started_at, ended_at, source, notes) VALUES (?,?,?,?,?,?, 'manual', ?)`,
+    `INSERT INTO time_entries (id, client_id, project_id, kind, started_at, ended_at, source, notes, title) VALUES (?,?,?,?,?,?, 'manual', ?, ?)`,
     id, client_id, project_id, oneOf(b, 'kind', KINDS), started,
-    new Date(Date.parse(started) + minutes * 60000).toISOString(), str(b, 'notes', { max: 1000 }))
+    new Date(Date.parse(started) + minutes * 60000).toISOString(), str(b, 'notes', { max: 1000 }), str(b, 'title', { max: 160 }))
   return c.json(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, id), 201)
 })
 
@@ -181,8 +186,13 @@ time.post('/', async c => {
 time.patch('/:id', async c => {
   const e = must(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, c.req.param('id')))
   const b = await body(c.req.raw)
-  const keys = ['project_id', 'kind', 'started_at', 'minutes', 'notes'].filter(k => k in b)
+  const keys = ['project_id', 'kind', 'started_at', 'minutes', 'notes', 'title'].filter(k => k in b)
   if (!keys.length) fail(400, 'אין מה לעדכן')
+  // כותרת היא רק תיאור: אפשר לשנות גם בשעון שרץ וגם בשעות שכבר חויבו
+  if (keys.length === 1 && keys[0] === 'title') {
+    await run(c.env.DB, `UPDATE time_entries SET title = ? WHERE id = ?`, str(b, 'title', { max: 160 }), e.id)
+    return c.json(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, e.id))
+  }
   if (e.charge_id) fail(409, 'השעות האלה כבר חויבו. כדי לשנות אותן, מחקו קודם את החיוב')
   const timing = 'started_at' in b || 'minutes' in b
   if (timing && !e.ended_at) fail(409, 'אי אפשר לשנות זמנים של שעון שרץ. עצרו אותו קודם')
@@ -195,6 +205,7 @@ time.patch('/:id', async c => {
     ended = new Date(Date.parse(started) + minutes * 60000).toISOString()
     paused = 0 // המשך שהוזן הוא נטו
   }
+  if ('title' in b) await run(c.env.DB, `UPDATE time_entries SET title = ? WHERE id = ?`, str(b, 'title', { max: 160 }), e.id)
   await run(c.env.DB, `UPDATE time_entries SET project_id = ?, kind = ?, started_at = ?, ended_at = ?, paused_seconds = ?, notes = ? WHERE id = ?`,
     project_id, 'kind' in b ? oneOf(b, 'kind', KINDS) : e.kind, started, ended, paused,
     'notes' in b ? str(b, 'notes', { max: 1000 }) : e.notes, e.id)

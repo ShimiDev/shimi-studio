@@ -85,3 +85,17 @@ export function avaBg(c: { id: string; color_a: string; color_b: string; logo_at
 export function activeProjects(n: number | null | undefined): string | null {
   return !n ? null : n === 1 ? 'פרויקט פעיל אחד' : `${n} פרויקטים פעילים`
 }
+
+/** נקודה בתוך סשן: 754 → "12:34", 3723 → "1:02:03" */
+export function stamp(s: number): string {
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`
+}
+
+const SESSION_KIND: Record<string, string> = { recording: 'הקלטה', edit: 'עריכה', mix: 'מיקס' }
+/** איפה נכתבה הערה: "הקלטה · ווקאל לשיר 3 · 12:34" (ריק אם נכתבה מחוץ לסשן) */
+export function noteWhere(n: { at_seconds?: number | null; entry_kind?: string | null; entry_title?: string | null }): string {
+  if (n.at_seconds == null && !n.entry_kind) return ''
+  const kind = n.entry_kind ? SESSION_KIND[n.entry_kind] ?? 'סשן' : 'סשן'
+  return [kind, n.entry_title, n.at_seconds != null ? `דקה ${stamp(n.at_seconds)}` : null].filter(Boolean).join(' · ')
+}
