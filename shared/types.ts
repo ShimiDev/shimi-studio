@@ -75,6 +75,10 @@ export interface ProjectCard extends Project {
   next_appt: string | null
   upcoming: number      // תורים מוזמנים מהיום והלאה
   sessions: number
+  items_total: number   // פריטים (שירים, פרקים) בפרויקט
+  items_done: number    // פריטים שכל המשימות שלהם בוצעו
+  tasks_total: number
+  tasks_done: number
 }
 
 /** איש קשר: מי שמקליט או עובד בפרויקט (זמרת, נגן, מפיק). רשימה אחת לכל המערכת */
@@ -108,7 +112,11 @@ export interface Track {
   next_appt: string | null
   next_appt_id: string | null
   artists: TrackArtist[]
+  tasks: TrackTask[]
 }
+
+/** משימה בתוך פריט. פריט הושלם כשכל המשימות שלו בוצעו */
+export interface TrackTask { id: string; track_id: string; title: string; done_at: string | null; sort: number }
 
 /** איש קשר של פרויקט: מוצמד לפרויקט ו/או אמן של רצועות בו */
 export interface ProjectContact extends Contact { project_role: string | null; tracks: string | null; pinned: number }
@@ -357,6 +365,11 @@ export interface Settings {
   bank_opening_date: string | null
   /** משיכת שכר חודשית קבועה (אגורות). 0 = לא נקבע */
   monthly_draw: number
+<<<<<<< HEAD
+=======
+  /** משימות שנוספות לכל פריט חדש בפרויקט (למשל הקלטה, עריכה) */
+  item_tasks: string[]
+>>>>>>> origin/main
 }
 
 export interface Dashboard {

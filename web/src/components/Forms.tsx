@@ -556,9 +556,9 @@ export function AppointmentForm({ appt, clientId, projectId, trackId, guests: gu
         </>}>
         <ClientSelect value={f.v.client_id} onChange={v => { setPicked(false); f.setV(s => ({ ...s, client_id: v, project_id: '' })) }} allowNone="בלי לקוח (תור אישי)" />
         <ProjectSelect clientId={f.v.client_id} any value={f.v.project_id} onChange={(v, cid) => { setPicked(true); f.setV(s => ({ ...s, project_id: v, track_id: '', client_id: cid ?? s.client_id })) }} />
-        {f.v.project_id && trackList.length > 0 && <div className="field"><span>רצועה</span>
+        {f.v.project_id && trackList.length > 0 && <div className="field"><span>פריט (שיר, פרק)</span>
           <Combo items={trackList.map((t, i) => ({ id: t.id, label: `${i + 1}. ${t.title}`, sub: t.artists.map(a => a.name).join(', ') || null }))} value={f.v.track_id}
-            onChange={id => id ? pickTrack(id) : f.setV(s => ({ ...s, track_id: '' }))} none="בלי רצועה מסוימת" placeholder="הקלידו שם רצועה…" ariaLabel="רצועה" />
+            onChange={id => id ? pickTrack(id) : f.setV(s => ({ ...s, track_id: '' }))} none="בלי פריט מסוים" placeholder="הקלידו שם פריט…" ariaLabel="פריט" />
         </div>}
         <div className="field"><span>מוזמנים (מקבלים זימון ליומן)</span>
           <div className="chips">

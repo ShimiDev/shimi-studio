@@ -1,15 +1,14 @@
 // רצועות ואנשי קשר בפרויקט: הוספה מהירה של רצועות (גם הדבקה של כמה שורות),
 // אמן לכל רצועה מתוך חיפוש או יצירה במקום, וקביעת תור לרצועה שמזמינה את האמן שלה.
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { Modal, FormShell } from './Modal'
 import { Combo, type ComboItem } from './Combo'
 import { ActionMenu } from './WorkMenu'
 import { hours, when } from '../format'
-import { TRACK_STATUS, type Contact, type ProjectContact, type Track, type TrackArtist, type TrackStatus } from '../../../shared/types'
+import { type Contact, type ProjectContact, type Settings, type Track, type TrackArtist, type TrackTask } from '../../../shared/types'
 
-const STATUS_TONE: Record<TrackStatus, string> = { todo: '', recorded: 'gold', editing: 'new', done: 'ok' }
 const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('')
 const waLink = (phone: string) => { const d = phone.replace(/\D/g, ''); return `https://wa.me/${d.startsWith('0') ? '972' + d.slice(1) : d}` }
 
@@ -74,7 +73,7 @@ function ArtistChip({ a, onEdit, onRemove }: { a: TrackArtist; onEdit(): void; o
         <span>{a.name}</span>
         {!a.email && <span className="achip-warn" title="אין מייל, אז לא יקבל זימון">בלי מייל</span>}
       </button>
-      {onRemove && <button type="button" className="achip-x" aria-label={`הסרת ${a.name} מהרצועה`} onClick={onRemove}>×</button>}
+      {onRemove && <button type="button" className="achip-x" aria-label={`הסרת ${a.name} מהפריט`} onClick={onRemove}>×</button>}
     </span>
   )
 }
@@ -87,7 +86,12 @@ export function TracksPanel({ projectId, tracks, onBook }: { projectId: string; 
   const [addingTo, setAddingTo] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [contact, setContact] = useState<TrackArtist | null>(null)
-  const [menu, setMenu] = useState<{ el: HTMLElement; t: Track; kind: 'status' | 'more' } | null>(null)
+  const [menu, setMenu] = useState<{ el: HTMLElement; t: Track; kind: 'more' } | null>(null)
+  const [taskFor, setTaskFor] = useState<string | null>(null)   // פריט שמוסיפים לו משימה עכשיו
+  const [allTask, setAllTask] = useState<string | null>(null)   // משימה לכל הפריטים
+  const [defaultsEdit, setDefaultsEdit] = useState<string | null>(null)
+  const settings = useData<Settings>('/settings')
+  const defaults = settings.data?.item_tasks ?? []
   const titleRef = useRef<HTMLInputElement>(null)
 
   const call = async (fn: () => Promise<unknown>, msg?: string) => {
@@ -98,43 +102,81 @@ export function TracksPanel({ projectId, tracks, onBook }: { projectId: string; 
     if (!list.length || busy) return
     setBusy(true)
     await call(() => api.post('/tracks', { project_id: projectId, titles: list, contact_id: artist?.id ?? null }),
-      list.length > 1 ? `נוספו ${list.length} רצועות` : undefined)
+      list.length > 1 ? `נוספו ${list.length} פריטים` : undefined)
     setBusy(false); setTitle(''); titleRef.current?.focus()
   }
-  const done = tracks.filter(t => t.status === 'done').length
-  const recorded = tracks.filter(t => t.status !== 'todo').length
+  // התקדמות הפרויקט: משימות שבוצעו מתוך כל המשימות בכל הפריטים
+  // וי מופיע מיד, לפני שהשרת עונה (ונמחק כשהנתונים החדשים מגיעים)
+  const [over, setOver] = useState<Record<string, boolean>>({})
+  useEffect(() => { setOver({}) }, [tracks])
+  const isDone = (k: TrackTask) => (k.id in over ? over[k.id] : !!k.done_at)
+  const allTasks = tracks.flatMap(t => t.tasks ?? [])
+  const tasksDone = allTasks.filter(isDone).length
+  const itemDone = (t: Track) => (t.tasks?.length ? t.tasks.every(isDone) : t.status === 'done')
+  const done = tracks.filter(itemDone).length
+  const pct = allTasks.length ? Math.round((tasksDone / allTasks.length) * 100) : 0
+  const toggle = (k: TrackTask) => {
+    const v = !isDone(k)
+    setOver(o => ({ ...o, [k.id]: v }))
+    api.patch(`/tracks/tasks/${k.id}`, { done: v }).then(() => S.bump(), e => { S.fail(e); setOver(o => { const n = { ...o }; delete n[k.id]; return n }) })
+  }
+  const addTask = (t: Track, title: string) => { setTaskFor(null); if (title.trim()) call(() => api.post(`/tracks/${t.id}/tasks`, { title: title.trim() })) }
+  const addTaskAll = (title: string) => {
+    setAllTask(null)
+    if (title.trim()) call(() => api.post('/tracks/tasks/all', { project_id: projectId, title: title.trim() }), `"${title.trim()}" נוספה לכל הפריטים`)
+  }
+  const saveDefaults = async (text: string) => {
+    setDefaultsEdit(null)
+    try { await api.put('/settings', { item_tasks: text.split(/[,،\n]/).map(x => x.trim()).filter(Boolean) }); settings.reload(); S.toast('המשימות הקבועות נשמרו') } catch (e) { S.fail(e) }
+  }
 
   return (
     <section className="panel tracks" aria-labelledby="tracks-h">
       <div className="tracks-head">
-        <h4 id="tracks-h">רצועות{tracks.length > 0 && <small className="mute"> {tracks.length}</small>}</h4>
-        {tracks.length > 0 && <div className="tracks-prog" aria-label={`${recorded} מתוך ${tracks.length} הוקלטו, ${done} מוכנות`}>
-          <span className="mute">{recorded}/{tracks.length} הוקלטו · {done} מוכנות</span>
-          <div className="progress"><i style={{ width: `${(recorded / tracks.length) * 100}%` }} /></div>
+        <h4 id="tracks-h">פריטים{tracks.length > 0 && <small className="mute"> {tracks.length}</small>}</h4>
+        {allTasks.length > 0 && <div className="tracks-prog" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
+          aria-label={`התקדמות הפרויקט: ${tasksDone} מתוך ${allTasks.length} משימות`}>
+          <span><b className="num">{pct}%</b> <span className="mute">· {tasksDone}/{allTasks.length} משימות · {done}/{tracks.length} פריטים הושלמו</span></span>
+          <div className="progress"><i style={{ width: `${pct}%` }} /></div>
         </div>}
+      </div>
+
+      {/* משימות קבועות: כל פריט חדש מקבל אותן. ומשימה חדשה לכל הפריטים שכבר קיימים */}
+      <div className="tasks-defaults">
+        {defaultsEdit != null
+          ? <input className="input" autoFocus value={defaultsEdit} aria-label="משימות קבועות לכל פריט חדש, מופרדות בפסיק"
+              onChange={e => setDefaultsEdit(e.target.value)} onBlur={e => saveDefaults(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); setDefaultsEdit(null) } }} />
+          : <span className="mute">כל פריט חדש מקבל: {defaults.length ? defaults.join(' · ') : 'בלי משימות'}
+              <button type="button" className="linkbtn" onClick={() => setDefaultsEdit(defaults.join(', '))}>שינוי</button></span>}
+        {tracks.length > 0 && (allTask != null
+          ? <input className="input small" autoFocus value={allTask} placeholder="למשל: מיקס" aria-label="משימה חדשה לכל הפריטים"
+              onChange={e => setAllTask(e.target.value)} onBlur={e => addTaskAll(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); setAllTask(null) } }} />
+          : <button type="button" className="btn small ghost" onClick={() => setAllTask('')}>+ משימה לכל הפריטים</button>)}
       </div>
 
       {/* הוספה מהירה: Enter מוסיף ומשאיר את הסמן להוספת הבאה. הדבקה של כמה שורות = כמה רצועות */}
       <div className="track-add">
-        <input ref={titleRef} className="input" value={title} placeholder="שם רצועה חדשה (אפשר להדביק רשימה)" aria-label="שם רצועה חדשה"
+        <input ref={titleRef} className="input" value={title} placeholder="פריט חדש: שיר, פרק... (אפשר להדביק רשימה)" aria-label="שם פריט חדש"
           onChange={e => setTitle(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add([title]) } }}
           onPaste={e => { const t = e.clipboardData.getData('text'); if (/\r?\n/.test(t.trim())) { e.preventDefault(); add(t.split(/\r?\n/)) } }} />
         {artist
           ? <span className="achip"><span className="achip-main static"><span className="ava-i" aria-hidden="true">{initials(artist.name)}</span>{artist.name}</span>
               <button type="button" className="achip-x" aria-label="בלי אמן" onClick={() => setArtist(null)}>×</button></span>
-          : <div className="track-add-artist"><ContactPicker onPick={c => { setArtist(c); titleRef.current?.focus() }} placeholder="אמן (לא חובה)" ariaLabel="אמן לרצועות החדשות" /></div>}
+          : <div className="track-add-artist"><ContactPicker onPick={c => { setArtist(c); titleRef.current?.focus() }} placeholder="אמן (לא חובה)" ariaLabel="אמן לפריטים החדשים" /></div>}
         <button className="btn primary small" type="button" disabled={!title.trim() || busy} onClick={() => add([title])}>+ הוספה</button>
       </div>
 
-      {tracks.length === 0 ? <div className="empty">אין עדיין רצועות. מוסיפים רצועה לכל שיר, ולכל אחת את האמן שמקליט אותה. אחר כך קובעים תור לכל רצועה והאמן מקבל זימון.</div>
+      {tracks.length === 0 ? <div className="empty">אין עדיין פריטים. מוסיפים פריט לכל שיר או פרק, ולכל אחד את האמן שמקליט אותו. לכל פריט יש משימות (למשל הקלטה ועריכה), ומסמנים וי כשמשימה בוצעה.</div>
         : <ol className="track-list">
           {tracks.map((t, i) => (
-            <li key={t.id} className={`track status-${t.status}`}>
+            <li key={t.id} className={`track ${itemDone(t) ? 'is-done' : ''}`}>
               <span className="track-n num">{i + 1}</span>
               <div className="track-main">
                 {editing === t.id
-                  ? <input className="input" autoFocus defaultValue={t.title} aria-label="שם הרצועה"
+                  ? <input className="input" autoFocus defaultValue={t.title} aria-label="שם הפריט"
                       onBlur={e => { const v = e.target.value.trim(); setEditing(null); if (v && v !== t.title) call(() => api.patch(`/tracks/${t.id}`, { title: v })) }}
                       onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} />
                   : <button type="button" className="track-title" onClick={() => setEditing(t.id)} title="לחיצה לשינוי השם">{t.title}</button>}
@@ -142,33 +184,46 @@ export function TracksPanel({ projectId, tracks, onBook }: { projectId: string; 
                   {t.artists.map(a => <ArtistChip key={a.id} a={a} onEdit={() => setContact(a)}
                     onRemove={() => call(() => api.del(`/tracks/${t.id}/contacts/${a.id}`))} />)}
                   {addingTo === t.id
-                    ? <div className="track-add-artist"><ContactPicker autoFocus skip={t.artists.map(a => a.id)} ariaLabel={`אמן לרצועה ${t.title}`}
+                    ? <div className="track-add-artist"><ContactPicker autoFocus skip={t.artists.map(a => a.id)} ariaLabel={`אמן לפריט ${t.title}`}
                         onPick={c => { setAddingTo(null); call(() => api.post(`/tracks/${t.id}/contacts`, { contact_id: c.id })) }} /></div>
                     : <button type="button" className="chip add small" onClick={() => setAddingTo(t.id)}>{t.artists.length ? '+ עוד אמן' : '+ אמן'}</button>}
                 </div>
+                <div className="track-tasks" role="group" aria-label={`משימות של ${t.title}`}>
+                  {(t.tasks ?? []).map(k => (
+                    <span key={k.id} className={`ttask ${isDone(k) ? 'on' : ''}`}>
+                      <label><input type="checkbox" checked={isDone(k)} onChange={() => toggle(k)} /><span>{k.title}</span></label>
+                      <button type="button" className="ttask-x" aria-label={`הסרת המשימה ${k.title}`}
+                        onClick={() => { if (confirm(`להסיר את המשימה "${k.title}" מהפריט?`)) call(() => api.del(`/tracks/tasks/${k.id}`)) }}>×</button>
+                    </span>
+                  ))}
+                  {taskFor === t.id
+                    ? <input className="input small ttask-in" autoFocus placeholder="משימה" aria-label={`משימה חדשה ל${t.title}`}
+                        onBlur={e => addTask(t, e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { e.stopPropagation(); setTaskFor(null) } }} />
+                    : <button type="button" className="chip add small" onClick={() => setTaskFor(t.id)}>+ משימה</button>}
+                </div>
               </div>
-              <button type="button" className={`pill ${STATUS_TONE[t.status]} track-status`} aria-haspopup="menu" aria-label={`מצב הרצועה: ${TRACK_STATUS[t.status]}. לשינוי`}
-                onClick={e => setMenu({ el: e.currentTarget, t, kind: 'status' })}>{TRACK_STATUS[t.status]} ▾</button>
+              <div className={`track-prog ${itemDone(t) ? 'ok' : ''}`} title="משימות שבוצעו">
+                {t.tasks?.length ? <>{itemDone(t) ? '✓ הושלם' : `${t.tasks.filter(isDone).length}/${t.tasks.length}`}</> : <span className="mute">—</span>}
+              </div>
               <div className="track-hours mute num">{t.rec_seconds || t.edit_seconds ? <>הקלטה {hours(t.rec_seconds)}<br />עריכה {hours(t.edit_seconds)}</> : '—'}</div>
               <div className="track-appt">
-                {t.next_appt ? <span className="pill gold" title="התור הבא של הרצועה">{when(t.next_appt)}</span>
+                {t.next_appt ? <span className="pill gold" title="התור הבא של הפריט">{when(t.next_appt)}</span>
                   : <button className="btn small" type="button" onClick={() => onBook(t)}>קביעת תור</button>}
               </div>
-              <button type="button" className="icon-btn" aria-label={`עוד פעולות לרצועה ${t.title}`} aria-haspopup="menu" onClick={e => setMenu({ el: e.currentTarget, t, kind: 'more' })}>
+              <button type="button" className="icon-btn" aria-label={`עוד פעולות לפריט ${t.title}`} aria-haspopup="menu" onClick={e => setMenu({ el: e.currentTarget, t, kind: 'more' })}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
               </button>
             </li>
           ))}
         </ol>}
 
-      {menu?.kind === 'status' && <ActionMenu anchor={menu.el} onClose={() => setMenu(null)}
-        items={(Object.keys(TRACK_STATUS) as TrackStatus[]).filter(s => s !== menu.t.status).map(s => [TRACK_STATUS[s], () => call(() => api.patch(`/tracks/${menu.t.id}`, { status: s }))] as [string, () => void])} />}
       {menu?.kind === 'more' && <ActionMenu anchor={menu.el} onClose={() => setMenu(null)} items={[
-        ['קביעת תור לרצועה', () => onBook(menu.t)],
+        ['קביעת תור לפריט', () => onBook(menu.t)],
         ['שינוי שם', () => setEditing(menu.t.id)],
         ...(i2(tracks, menu.t) > 0 ? [['הזזה למעלה', () => move(menu.t, -1)] as [string, () => void]] : []),
         ...(i2(tracks, menu.t) < tracks.length - 1 ? [['הזזה למטה', () => move(menu.t, 1)] as [string, () => void]] : []),
-        ['מחיקת הרצועה', () => { if (confirm(`למחוק את הרצועה "${menu.t.title}"? הסשנים והתורים שלה יישארו, בלי רצועה.`)) call(() => api.del(`/tracks/${menu.t.id}`), 'הרצועה נמחקה') }],
+        ['מחיקת הפריט', () => { if (confirm(`למחוק את הפריט "${menu.t.title}"? הסשנים והתורים שלו יישארו, בלי פריט.`)) call(() => api.del(`/tracks/${menu.t.id}`), 'הפריט נמחק') }],
       ]} />}
       {contact && <ContactForm contact={contact} onClose={() => setContact(null)} />}
     </section>
@@ -198,7 +253,7 @@ export function PeoplePanel({ projectId, people }: { projectId: string; people: 
         <ContactPicker autoFocus skip={people.filter(p => p.pinned).map(p => p.id)} placeholder="הקלידו שם: מפיק, מנהל, נגן…" ariaLabel="איש קשר לפרויקט"
           onPick={c => { setAdding(false); call(() => api.post(`/projects/${projectId}/contacts`, { contact_id: c.id }), `${c.name} נוסף/ה לפרויקט`) }} />
       </div>}
-      {people.length === 0 ? <div className="empty">אמנים שמוסיפים לרצועות מופיעים כאן לבד. אפשר להוסיף גם מפיק, מנהל או כל מי שצריך להיות בקשר.</div>
+      {people.length === 0 ? <div className="empty">אמנים שמוסיפים לפריטים מופיעים כאן לבד. אפשר להוסיף גם מפיק, מנהל או כל מי שצריך להיות בקשר.</div>
         : <ul className="people-list">
           {people.map(p => <li key={p.id}>
             <button type="button" className="people-name" onClick={() => setEdit(p)}>
