@@ -1,7 +1,8 @@
 // מסך הלקוחות: רשת כרטיסים. לחיצה על כרטיס פותחת את כרטיס הלקוח, ו"לחדר" מוציא את הדמות לחדר ההקלטה.
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, useData } from '../store'
-import { avatar, walkOut, walkBack } from '../three/overlay'
+import { avatar, walkOut, walkBack, useLogoVersion } from '../three/overlay'
+import { LogoBadge } from '../components/LogoBadge'
 import { money, hours, when, avaBg, activeProjects } from '../format'
 import { ClientForm } from '../components/Forms'
 import { WorkMenu } from '../components/WorkMenu'
@@ -18,6 +19,7 @@ export function ClientsPage() {
   const [menu, setMenu] = useState<{ el: HTMLElement; c: ClientSummary } | null>(null)
   const [leaving, setLeaving] = useState<string | null>(null)
   const { data, loading } = useData<ClientSummary[]>(filter === 'archived' ? '/clients?archived=1' : '/clients')
+  useLogoVersion()
 
   const isNew = (c: ClientSummary) => Date.now() - Date.parse(c.created_at) < NEW_DAYS * 864e5 && !c.last_session
   const term = q.trim()
@@ -73,7 +75,7 @@ export function ClientsPage() {
           const wk = working ? workKind(clock!.kind) : null
           const img = avatar(c)
           return (
-            <div key={c.id} data-client={c.id} className={`card${working ? ' working' : ''}${back === c.id ? ' lifted' : ''}`} style={wk ? { ['--wc' as string]: wk.color } : undefined}
+            <div key={c.id} data-client={c.id} className={`card${working ? ' working' : ''}${back === c.id ? ' lifted' : ''}`} style={{ ['--ca' as string]: c.color_a, ['--cb' as string]: c.color_b, ...(wk ? { ['--wc' as string]: wk.color } : {}) }}
               role="button" tabIndex={0} aria-label={`כרטיס הלקוח של ${c.name}`}
               onClick={e => !(e.target as HTMLElement).closest('.quick, .go') && go({ page: 'client', clientId: c.id })}
               onKeyDown={e => e.key === 'Enter' && e.target === e.currentTarget && go({ page: 'client', clientId: c.id })}>
@@ -84,6 +86,7 @@ export function ClientsPage() {
               </div>
               <div>
                 <div className="card-top">
+                  <LogoBadge c={c} />
                   <h3>{c.name}</h3>
                   {inRoom && inRoom !== c.id
                   ? <button className="go busy" type="button" aria-disabled="true" title={`${roomName ?? 'לקוח אחר'} בחדר עכשיו. כדי להכניס את ${c.name}, קודם מסיימים את הסשן`}

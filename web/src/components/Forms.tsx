@@ -8,7 +8,7 @@ import { Modal, FormShell } from './Modal'
 import { DeleteClient, DeleteProject } from './DangerDelete'
 import { entrySeconds } from '../../../shared/time'
 import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours, avaBg } from '../format'
-import { avatar } from '../three/overlay'
+import { avatar, useLogoVersion } from '../three/overlay'
 import { colorsFromName, CLOTHES_COLORS, ACCENT_COLORS } from '../../../shared/colors'
 import {
   CLIENT_KINDS, PAY_METHODS, EXPENSE_CATEGORIES, BILLING_MODES, WORK_PICK, workKind,
@@ -46,6 +46,7 @@ export function clientItems(list: ClientSummary[] | null | undefined): ComboItem
   }))
 }
 function ClientLead({ c }: { c: ClientSummary }) {
+  useLogoVersion()
   const img = avatar(c)
   return img ? <img src={img} alt="" style={{ background: avaBg(c) }} /> : <i className="combo-dot" style={{ background: c.color_a }} />
 }
@@ -107,32 +108,26 @@ async function shrinkLogo(file: File): Promise<string> {
 }
 
 /** בחירת לוגו ללקוח, עם תצוגה של הדמות מעליו. value: undefined = בלי שינוי, null = להסיר, טקסט = לוגו חדש */
-function LogoField({ client, colors, value, onChange }: {
-  client?: Client; colors: { color_a: string; color_b: string; is_group: boolean }; value: string | null | undefined; onChange(v: string | null | undefined): void
+function LogoField({ client, value, onChange }: {
+  client?: Client; value: string | null | undefined; onChange(v: string | null | undefined): void
 }) {
   const [err, setErr] = useState<string | null>(null)
   const hasOld = !!client?.logo_at && value === undefined
-  const shown = value ?? null
-  const ca = colors.color_a || '#8a7cff', cb = colors.color_b || '#ffcf6b'
-  const bg = shown ? `url("${shown}") center / cover no-repeat, linear-gradient(160deg, ${ca}33, ${cb}44)`
-    : client && hasOld ? avaBg({ ...client, color_a: ca, color_b: cb }) : `linear-gradient(160deg, ${ca}33, ${cb}44)`
-  const img = avatar({ color_a: ca, color_b: cb, is_group: colors.is_group ? 1 : 0 })
+  const shown = value ?? (hasOld ? `/api/clients/${client!.id}/logo?v=${encodeURIComponent(client!.logo_at!)}` : null)
   const pick = async (f: File | undefined) => {
     if (!f) return
     setErr(null)
     try { onChange(await shrinkLogo(f)) } catch (e) { setErr(e instanceof ApiError ? e.message : 'לא הצלחנו לקרוא את התמונה') }
   }
   return (
-    <div className="field"><span>לוגו (מופיע מאחורי הדמות)</span>
+    <div className="field"><span>לוגו (מודפס על החולצה של הדמות ומופיע כתג ליד השם)</span>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <div style={{ width: 64, height: 64, borderRadius: 14, overflow: 'hidden', background: bg, flex: 'none', display: 'grid', placeItems: 'end center' }}>
-          {img && <img src={img} alt="" width={64} height={64} style={{ display: 'block' }} />}
-        </div>
+        {shown && <img className="logo-badge" src={shown} alt="הלוגו" width={40} height={40} style={{ width: 40, height: 40 }} />}
         <label className="btn small" style={{ cursor: 'pointer' }}>
-          {shown || hasOld ? 'החלפת לוגו' : 'העלאת לוגו'}
+          {shown ? 'החלפת לוגו' : 'העלאת לוגו'}
           <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" hidden onChange={e => { pick(e.target.files?.[0]); e.target.value = '' }} />
         </label>
-        {(shown || hasOld) && <button className="btn small ghost" type="button" onClick={() => onChange(client?.logo_at ? null : undefined)}>הסרה</button>}
+        {shown && <button className="btn small ghost" type="button" onClick={() => onChange(client?.logo_at ? null : undefined)}>הסרה</button>}
       </div>
       {err && <span className="form-err" role="alert">{err}</span>}
     </div>
@@ -140,10 +135,11 @@ function LogoField({ client, colors, value, onChange }: {
 }
 
 /** צבע הבגדים של הדמות: דמות גדולה בתצוגה חיה, צבעים מוכנים בלחיצה, וכל צבע אחר מהבוחר */
-function AvatarColors({ colors, onChange }: {
-  colors: { color_a: string; color_b: string; is_group: boolean }; onChange(k: 'color_a' | 'color_b', v: string): void
+function AvatarColors({ colors, name, logo, onChange }: {
+  colors: { color_a: string; color_b: string; is_group: boolean }; name: string; logo: string | null; onChange(k: 'color_a' | 'color_b', v: string): void
 }) {
-  const img = avatar({ color_a: colors.color_a, color_b: colors.color_b, is_group: colors.is_group ? 1 : 0 })
+  useLogoVersion()
+  const img = avatar({ color_a: colors.color_a, color_b: colors.color_b, is_group: colors.is_group ? 1 : 0, name, logo })
   const row = (k: 'color_a' | 'color_b', label: string, list: string[]) => {
     const cur = colors[k].toLowerCase()
     const custom = !list.includes(cur)
@@ -162,7 +158,7 @@ function AvatarColors({ colors, onChange }: {
     )
   }
   return (
-    <div className="field avacolors"><span>צבעי הדמות</span>
+    <div className="field avacolors"><span>הדמות (המראה נקבע לפי השם)</span>
       <div className="ac-box">
         <div className="ac-prev" style={{ background: `linear-gradient(160deg, ${colors.color_a}33, ${colors.color_b}44)` }}>
           {img && <img src={img} alt="תצוגה של הדמות" width={112} height={112} />}
@@ -259,8 +255,9 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
         <TypePicker value={f.v.type_id} onChange={t => f.setV(s => ({ ...s, type_id: t.id, is_group: client ? s.is_group : !!t.is_group }))} />
         <label className="field"><span>תעריף לשעה (₪)</span><input inputMode="decimal" value={f.v.hourly_rate} onChange={f.set('hourly_rate')} placeholder="לפי ההגדרות" /></label>
         <label className="check"><input type="checkbox" checked={f.v.is_group} onChange={f.set('is_group')} />הרכב (שלוש דמויות בחלון)</label>
-        <AvatarColors colors={colors} onChange={(k, v) => f.setV(s => ({ ...s, [k]: v }))} />
-        <LogoField client={client} colors={colors} value={logo} onChange={setLogo} />
+        <AvatarColors colors={colors} name={f.v.name.trim()} onChange={(k, v) => f.setV(s => ({ ...s, [k]: v }))}
+          logo={logo !== undefined ? logo : client?.logo_at ? `/api/clients/${client.id}/logo?v=${encodeURIComponent(client.logo_at)}` : null} />
+        <LogoField client={client} value={logo} onChange={setLogo} />
         {!client && <label className="field"><span>פרויקט ראשון (לא חובה)</span><input value={f.v.project_title} onChange={f.set('project_title')} placeholder="למשל: אלבום בכורה" /></label>}
         <label className="field"><span>הערות</span><textarea value={f.v.notes} onChange={f.set('notes')} /></label>
       </FormShell>

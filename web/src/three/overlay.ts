@@ -2,8 +2,14 @@
 // ומריץ את המעבר שבו הדמות יוצאת מהכרטיס והולכת לדלת.
 import * as THREE from 'three'
 import { makeChar, memberColors, idlePose, walkPose, hasWebGL, REDUCED, type Char } from './character'
+import { logoTex, logoUrl, memberLook, type AvaClient } from './logo'
+export { useLogoVersion, type AvaClient } from './logo'
 
-type AvaClient = { color_a: string; color_b: string; is_group: number | null }
+/** חברי ההרכב (או הדמות היחידה), כל אחד במראה שלו ועם הלוגו על החולצה */
+function crew(c: AvaClient): Char[] {
+  const url = logoUrl(c)
+  return memberColors(c).map((cc, i) => makeChar(cc[0], cc[1], { look: memberLook(c, i), logo: logoTex(url, cc[0]) }))
+}
 
 let ov: { r: THREE.WebGLRenderer; scene: THREE.Scene; canvas: HTMLCanvasElement } | null = null
 const cache = new Map<string, string>()
@@ -27,35 +33,40 @@ function overlay() {
   return ov
 }
 
-/** תמונת הדמות (PNG כ-data URL) לכרטיס. נשמרת במטמון לפי הצבעים */
+/** תמונת הדמות (PNG כ-data URL) לכרטיס. נשמרת במטמון לפי הצבעים, המראה והלוגו.
+ *  לוגו שעוד נטען: מציירים בינתיים בלעדיו, ו-useLogoVersion מרענן כשהוא מוכן */
 export function avatar(c: AvaClient): string {
-  const key = `${c.color_a}|${c.color_b}|${c.is_group ? 1 : 0}`
+  const url = logoUrl(c)
+  const ready = !url || !!logoTex(url, c.color_a)
+  const key = `${c.color_a}|${c.color_b}|${c.is_group ? 1 : 0}|${c.name ?? ''}|${ready ? url ?? '' : ''}`
   const hit = cache.get(key)
   if (hit) return hit
   const o = overlay()
   if (!o) return ''
+  const members = crew(c)
   const cam = new THREE.OrthographicCamera(-.72, .72, .8, -.64, -10, 20)
   cam.position.set(0, .7, 6); cam.lookAt(0, .7, 0)
   o.r.setPixelRatio(1); o.r.setSize(180, 180, false)
   const grp = new THREE.Group(); o.scene.add(grp)
   if (c.is_group) {
-    memberColors(c).forEach((cc, i) => {
-      const ch = makeChar(cc[0], cc[1]); const x = [-.4, 0, .4][i]
+    members.forEach((ch, i) => {
+      const x = [-.4, 0, .4][i]
       ch.scale.setScalar(i === 1 ? .78 : .68); ch.position.set(x, i === 1 ? -.12 : -.02, i === 1 ? .3 : 0); ch.rotation.y = -x * .9
       idlePose(ch, i, false)
       if (i === 1) { ch.userData.arms[1].rotation.x = -1.9; ch.userData.arms[1].rotation.z = .4 }
       grp.add(ch)
     })
   } else {
-    const ch = makeChar(c.color_a, c.color_b); ch.rotation.y = -.45; ch.position.y = -.05; idlePose(ch, 0, false)
+    const ch = members[0]; ch.rotation.y = -.32; ch.position.y = -.05; idlePose(ch, 0, false)
     ch.userData.arms[1].rotation.x = -1.9; ch.userData.arms[1].rotation.z = .4 // מנופף
     grp.add(ch)
   }
   o.r.render(o.scene, cam)
-  const url = o.canvas.toDataURL('image/png')
   o.scene.remove(grp)
-  cache.set(key, url)
-  return url
+  const png = o.canvas.toDataURL('image/png')
+  if (cache.size > 300) cache.clear()
+  cache.set(key, png)
+  return png
 }
 
 
@@ -102,10 +113,8 @@ export function walkOut(avaEl: HTMLElement, c: AvaClient, onDone: () => void, ar
   if (!o || REDUCED) { onDone(); return }
   const { cam, sx, sy, dx, dy, scale, speed } = stage(o, avaEl, c, door, area)
   const ch = new THREE.Group(); o.scene.add(ch)
-  const cols = memberColors(c)
-  const mates: Char[] = cols.map((cc, i) => {
-    const m = makeChar(cc[0], cc[1]); m.position.x = (i - (cols.length - 1) / 2) * .55; m.position.z = i === 1 ? .2 : 0; ch.add(m); return m
-  })
+  const mates: Char[] = crew(c)
+  mates.forEach((m, i) => { m.position.x = (i - (mates.length - 1) / 2) * .55; m.position.z = i === 1 ? .2 : 0; ch.add(m) })
   ch.scale.setScalar(scale)
   door.classList.add('on')
   const t0 = performance.now(), POP = 600, WALK = Math.max(1200, Math.min(2400, Math.hypot(sx - dx, sy - dy) * speed)), IN = 450, total = POP + WALK + IN
@@ -145,10 +154,8 @@ export function walkBack(avaEl: HTMLElement, c: AvaClient, onDone: () => void, a
   if (flash) flash.style.opacity = '0'
   const { cam, sx, sy, dx, dy, scale, speed } = stage(o, avaEl, c, door, area)
   const ch = new THREE.Group(); o.scene.add(ch)
-  const cols = memberColors(c)
-  const mates: Char[] = cols.map((cc, i) => {
-    const m = makeChar(cc[0], cc[1]); m.position.x = (i - (cols.length - 1) / 2) * .55; m.position.z = i === 1 ? .2 : 0; ch.add(m); return m
-  })
+  const mates: Char[] = crew(c)
+  mates.forEach((m, i) => { m.position.x = (i - (mates.length - 1) / 2) * .55; m.position.z = i === 1 ? .2 : 0; ch.add(m) })
   door.classList.add('on')
   const t0 = performance.now(), OUT = 450, WALK = Math.max(1200, Math.min(2400, Math.hypot(sx - dx, sy - dy) * speed)), DROP = 550, total = OUT + WALK + DROP
   const dir = sx > dx ? 1 : -1

@@ -2,7 +2,8 @@
 import { useMemo, useState } from 'react'
 import { api } from '../api'
 import { useStore, useData } from '../store'
-import { avatar } from '../three/overlay'
+import { avatar, useLogoVersion } from '../three/overlay'
+import { LogoBadge } from '../components/LogoBadge'
 import { money, hours, time, date, when, spoken, avaBg, activeProjects, noteWhere } from '../format'
 import { WorkMenu, ActionMenu } from '../components/WorkMenu'
 import { QuickNote } from '../components/QuickNote'
@@ -44,6 +45,7 @@ const Ico = {
 
 export function ClientPage({ clientId }: { clientId: string }) {
   const S = useStore()
+  useLogoVersion()
   const { data: d } = useData<ClientDetail>(`/clients/${clientId}`)
   const [tab, setTab] = useState<Tab>('notes')
   const [dialog, setDialog] = useState<Dialog>(null)
@@ -116,7 +118,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
           ? <div className="cp-ava ava-empty" style={{ background: `linear-gradient(160deg, ${c.color_a}22, ${c.color_b}22)` }}><span className="ava-out">בחדר</span></div>
           : img && <img className="cp-ava" src={img} alt="" style={{ background: avaBg(c) }} />}
         <div className="cp-id">
-          <h1>{c.name}{c.archived_at && <span className="pill" style={{ marginInlineStart: 8 }}>בארכיון</span>}</h1>
+          <h1><LogoBadge c={c} size={34} />{c.name}{c.archived_at && <span className="pill" style={{ marginInlineStart: 8 }}>בארכיון</span>}</h1>
           <div className="mute">{[(c.type_label ?? CLIENT_KINDS[c.kind]), activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
           <div className="cp-contact">
             {c.phone && <a className="icon-btn" href={`tel:${c.phone}`} aria-label={`חיוג ל-${c.phone}`} title={c.phone}>{Ico.phone}</a>}

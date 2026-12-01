@@ -8,7 +8,8 @@ import { useStore, useData } from '../store'
 import { api } from '../api'
 import { createLiveRoom, type LiveRoom } from '../three/liveRoom'
 import { hasWebGL } from '../three/character'
-import { avatar } from '../three/overlay'
+import { avatar, useLogoVersion } from '../three/overlay'
+import { LogoBadge } from '../components/LogoBadge'
 import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken, avaBg, noteWhere } from '../format'
 import { entrySeconds } from '../../../shared/time'
 import { Combo } from '../components/Combo'
@@ -52,15 +53,19 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   const [noteEl, setNoteEl] = useState<HTMLElement | null>(null)
 
   // הדמות בחלון צריכה רק צבעים. בזמן REC לוקחים אותם מהשעון ולא מהנתונים המוסתרים
+  // הלוגו על החולצה: זוכרים אותו גם כשהנתונים מוסתרים ב-REC, כדי שהדמות לא תתחלף באמצע
+  const logoRef = useRef<{ id: string; at: string | null } | null>(null)
+  if (c) logoRef.current = { id: c.id, at: c.logo_at }
+  const logoAt = c ? c.logo_at : logoRef.current && logoRef.current.id === clientId ? logoRef.current.at : null
   const fresh = clock && clock.client_id === clientId && clock.color_a
-    ? { color_a: clock.color_a, color_b: clock.color_b!, is_group: clock.is_group }
-    : c ? { color_a: c.color_a, color_b: c.color_b, is_group: c.is_group } : null
+    ? { color_a: clock.color_a, color_b: clock.color_b!, is_group: clock.is_group, name: clock.client_name ?? c?.name, id: clientId, logo_at: logoAt }
+    : c ? { color_a: c.color_a, color_b: c.color_b, is_group: c.is_group, name: c.name, id: c.id, logo_at: logoAt } : null
   // כשעוצרים REC הנתונים נטענים מחדש לרגע. שומרים את הדמות שכבר בחדר,
   // אחרת היא נעלמת ונכנסת שוב מהדלת
   const lastRoom = useRef<{ id: string; rc: NonNullable<typeof fresh> } | null>(null)
   if (fresh && clientId) lastRoom.current = { id: clientId, rc: fresh }
   const roomClient = fresh ?? (lastRoom.current && lastRoom.current.id === clientId ? lastRoom.current.rc : null)
-  const roomKey = roomClient ? `${roomClient.color_a}${roomClient.color_b}${roomClient.is_group}` : ''
+  const roomKey = roomClient ? `${roomClient.color_a}${roomClient.color_b}${roomClient.is_group}${roomClient.name ?? ''}${roomClient.logo_at ?? ''}` : ''
   const working = !!clock && clock.kind !== 'recording' && clock.client_id === clientId
   const otherWork = !!clock && clock.kind !== 'recording' && clock.client_id !== clientId
 
@@ -258,6 +263,7 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
 
 function ClientPanel({ d, onAction }: { d: Detail; onAction(a: Dialog): void }) {
   const c = d.client
+  useLogoVersion()
   const img = avatar(c)
   const active = d.projects.filter(p => p.status === 'active')
   return (
@@ -265,7 +271,7 @@ function ClientPanel({ d, onAction }: { d: Detail; onAction(a: Dialog): void }) 
       <h4>בחדר עכשיו <button className="btn small ghost" type="button" onClick={() => onAction('edit')}>עריכה</button></h4>
       <div className="client-top">
         {img && <img src={img} alt="" style={{ background: avaBg(c) }} />}
-        <div><h3>{c.name}</h3><div className="mute" style={{ fontSize: 13 }}>{[c.project_title, (c.type_label ?? CLIENT_KINDS[c.kind])].filter(Boolean).join(' · ')}</div></div>
+        <div><h3><LogoBadge c={c} />{c.name}</h3><div className="mute" style={{ fontSize: 13 }}>{[c.project_title, (c.type_label ?? CLIENT_KINDS[c.kind])].filter(Boolean).join(' · ')}</div></div>
       </div>
       <div className="kv">
         <div>שעות שנרשמו<b>{hours(c.seconds)}</b></div>
