@@ -56,7 +56,11 @@ clients.get('/:id', async c => {
          (SELECT COALESCE(SUM(amount),0) FROM charges WHERE project_id = p.id) AS charged,
          (SELECT COALESCE(SUM(amount),0) FROM payments WHERE project_id = p.id) AS paid,
          (SELECT MIN(starts_at) FROM appointments WHERE project_id = p.id AND status = 'scheduled' AND ends_at >= ?2) AS next_appt,
-         (SELECT COUNT(*) FROM appointments WHERE project_id = p.id AND status = 'scheduled' AND ends_at >= ?2) AS upcoming
+         (SELECT COUNT(*) FROM appointments WHERE project_id = p.id AND status = 'scheduled' AND ends_at >= ?2) AS upcoming,
+         (SELECT COUNT(*) FROM tracks WHERE project_id = p.id) AS items_total,
+         (SELECT COUNT(*) FROM tracks WHERE project_id = p.id AND status = 'done') AS items_done,
+         (SELECT COUNT(*) FROM track_tasks k JOIN tracks tr ON tr.id = k.track_id WHERE tr.project_id = p.id) AS tasks_total,
+         (SELECT COUNT(*) FROM track_tasks k JOIN tracks tr ON tr.id = k.track_id WHERE tr.project_id = p.id AND k.done_at IS NOT NULL) AS tasks_done
        FROM projects p LEFT JOIN (
          SELECT project_id, COUNT(*) AS n, SUM(${SECONDS_SQL}) AS seconds,
            SUM(CASE WHEN kind = 'recording' THEN ${SECONDS_SQL} ELSE 0 END) AS rec,
