@@ -9,6 +9,7 @@ import { MoneyPage } from './pages/Money'
 import { SettingsPage } from './pages/Settings'
 import { MiniPlayer } from './components/MiniPlayer'
 import { ThemeToggle } from './components/ThemeToggle'
+import { logout } from './Login'
 import { dayLong, time } from './format'
 import { workKind } from '../../shared/types'
 
@@ -48,6 +49,7 @@ export function App() {
         <span className="spacer" />
         <Now />
         <ThemeToggle />
+        <button className="btn small logout-btn" type="button" onClick={logout} title="יציאה מהמערכת">יציאה</button>
       </header>
       <main>
         {route.page === 'clients' && <ClientsPage />}
