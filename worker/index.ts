@@ -15,6 +15,7 @@ import { email } from './routes/email'
 import { products } from './routes/products'
 import { notes } from './routes/notes'
 import { clientTypes } from './routes/clientTypes'
+import { contacts, tracks, projectPeople } from './routes/tracks'
 import { runReminders } from './lib/apptmail'
 import type { Env } from './env'
 
@@ -40,6 +41,9 @@ app.route('/email', email)
 app.route('/products', products)
 app.route('/notes', notes)
 app.route('/client-types', clientTypes)
+app.route('/contacts', contacts)
+app.route('/tracks', tracks)
+app.route('/projects', projectPeople)
 app.route('/', overview)
 
 app.notFound(c => c.json({ error: 'לא נמצא' }, 404))

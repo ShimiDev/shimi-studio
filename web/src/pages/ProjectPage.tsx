@@ -3,12 +3,13 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useStore, useData } from '../store'
-import { money, hours, time, date } from '../format'
+import { money, hours, time, date, when } from '../format'
 import { ActionMenu } from '../components/WorkMenu'
-import { ChargeForm, PaymentForm, ProjectForm } from '../components/Forms'
+import { ChargeForm, PaymentForm, ProjectForm, AppointmentForm } from '../components/Forms'
+import { TracksPanel, PeoplePanel } from '../components/Tracks'
 import {
   BILLING_MODES, PAY_METHODS, PROJECT_STAGES, workKind, type ProjectStage,
-  type BillingMode, type Charge, type Client, type Note, type Payment, type Project, type TimeEntry,
+  type BillingMode, type Charge, type Client, type Note, type Track, type ProjectContact, type Appointment, type Payment, type Project, type TimeEntry,
 } from '../../../shared/types'
 
 interface Summary {
@@ -20,6 +21,9 @@ interface Summary {
   charges: Charge[]
   payments: Payment[]
   notes: Note[]
+  tracks: Track[]
+  contacts: ProjectContact[]
+  appointments: Appointment[]
   by_kind: { kind: string; sessions: number; seconds: number; open_seconds: number }[]
   unassigned: { n: number; seconds: number }
   running: boolean
@@ -32,7 +36,9 @@ const hh = (s: number) => (Math.round(s / 36) / 100).toLocaleString('he-IL', { m
 export function ProjectPage({ projectId }: { projectId: string }) {
   const S = useStore()
   const { data: d } = useData<Summary>(`/projects/${projectId}`)
-  const [dialog, setDialog] = useState<null | 'charge' | 'pay' | 'edit'>(null)
+  const [dialog, setDialog] = useState<null | 'charge' | 'pay' | 'edit' | 'appt'>(null)
+  const [book, setBook] = useState<Track | null>(null)
+  const [openAppt, setOpenAppt] = useState<Appointment | null>(null)
   const [moreEl, setMoreEl] = useState<HTMLElement | null>(null)
 
   if (!d) return <div className="empty">טוען…</div>
@@ -96,6 +102,25 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {quote && <div className="panel pj-quote"><div className="row" style={{ justifyContent: 'space-between' }}><span className="mute">התקדמות מול ההצעה</span><b>{quote.label}</b></div>
         <div className="progress"><i style={{ width: `${Math.min(100, (quote.now / quote.of) * 100)}%` }} /></div></div>}
 
+      <div className="pj-work no-print">
+        <TracksPanel projectId={p.id} tracks={d.tracks} onBook={t => setBook(t)} />
+        <div className="pj-side">
+          <section className="panel">
+            <div className="tracks-head"><h4>תורים מוזמנים{d.appointments.length > 0 && <small className="mute"> {d.appointments.length}</small>}</h4>
+              <button className="btn small" type="button" onClick={() => setDialog('appt')}>+ תור</button></div>
+            {d.appointments.length ? <div className="cp-rows">{d.appointments.map(a => {
+              const guests = (a.guests ?? '').split(';').filter(Boolean).map(g => g.split('|')[1]).join(', ')
+              return <button key={a.id} type="button" className="cp-row" onClick={() => setOpenAppt(a)}>
+                <span className="nowrap">{when(a.starts_at)}</span>
+                <span className="grow">{[a.track_title ?? a.title, guests].filter(Boolean).join(' · ') || workKind(a.kind as never).label}</span>
+                {(a.invite_sent_at || (a.guests ?? '').includes('|20')) && <span className="pill ok">זומן</span>}
+              </button>
+            })}</div> : <div className="empty">אין תורים מוזמנים לפרויקט.</div>}
+          </section>
+          <PeoplePanel projectId={p.id} people={d.contacts} />
+        </div>
+      </div>
+
       <section className="panel">
         <h4>לפי סוג עבודה</h4>
         {d.by_kind.length ? <div className="scroll-x"><table className="list pj-table">
@@ -147,6 +172,10 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {dialog === 'charge' && <ChargeForm clientId={c.id} projectId={p.id} onClose={() => setDialog(null)} />}
       {dialog === 'pay' && <PaymentForm clientId={c.id} projectId={p.id} onClose={() => setDialog(null)} />}
       {dialog === 'edit' && <ProjectForm clientId={c.id} project={p} onClose={() => setDialog(null)} />}
+      {dialog === 'appt' && <AppointmentForm clientId={c.id} projectId={p.id} onClose={() => setDialog(null)} />}
+      {book && <AppointmentForm clientId={c.id} projectId={p.id} trackId={book.id} title={book.title}
+        guests={book.artists.map(a => ({ id: a.id, name: a.name, email: a.email }))} onClose={() => setBook(null)} />}
+      {openAppt && <AppointmentForm appt={openAppt} onClose={() => setOpenAppt(null)} />}
     </div>
   )
 }

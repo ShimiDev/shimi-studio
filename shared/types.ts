@@ -77,6 +77,42 @@ export interface ProjectCard extends Project {
   sessions: number
 }
 
+/** איש קשר: מי שמקליט או עובד בפרויקט (זמרת, נגן, מפיק). רשימה אחת לכל המערכת */
+export interface Contact {
+  id: string
+  name: string
+  phone: string | null
+  email: string | null
+  role: string | null
+  notes: string | null
+  created_at: string
+  archived_at: string | null
+  used?: number
+}
+
+export type TrackStatus = 'todo' | 'recorded' | 'editing' | 'done'
+export const TRACK_STATUS: Record<TrackStatus, string> = { todo: 'להקליט', recorded: 'הוקלט', editing: 'בעריכה', done: 'מוכן' }
+
+export interface TrackArtist { id: string; name: string; phone: string | null; email: string | null; role: string | null }
+
+/** רצועה בפרויקט, עם האמנים שלה, השעות והתור הבא */
+export interface Track {
+  id: string
+  project_id: string
+  title: string
+  sort: number
+  status: TrackStatus
+  notes: string | null
+  rec_seconds: number
+  edit_seconds: number
+  next_appt: string | null
+  next_appt_id: string | null
+  artists: TrackArtist[]
+}
+
+/** איש קשר של פרויקט: מוצמד לפרויקט ו/או אמן של רצועות בו */
+export interface ProjectContact extends Contact { project_role: string | null; tracks: string | null; pinned: number }
+
 export interface TimeEntry {
   id: string
   client_id: string | null
@@ -90,6 +126,7 @@ export interface TimeEntry {
   source: 'clock' | 'manual'
   charge_id: string | null
   notes: string | null
+  track_id?: string | null
 }
 
 /** השעון שרץ עכשיו, עם שם הלקוח לנוחות */
@@ -115,6 +152,10 @@ export interface Appointment {
   color_a?: string | null
   client_email?: string | null
   project_title?: string | null
+  track_id?: string | null
+  track_title?: string | null
+  /** מוזמנים מאנשי הקשר: "id|שם|מייל|נשלח" מופרדים ב-; */
+  guests?: string | null
   invite_sent_at?: string | null
   invite_email?: string | null
   reminder_sent_at?: string | null

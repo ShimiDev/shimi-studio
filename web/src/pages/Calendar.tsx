@@ -301,7 +301,9 @@ const fmtMin = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0'
 
 function EvBody({ a, s, e, short }: { a: Appointment; s: string; e: string; short: boolean }) {
   const who = a.client_name ?? a.title ?? 'תור'
-  const sub = [a.client_name ? a.title : null, a.project_title, workKind(a.kind as never)?.label].filter(Boolean).join(' · ')
+  // רצועה ומוזמנים: "שיר 3 · דנה" כדי שיהיה ברור מי מקליט
+  const guestNames = (a.guests ?? '').split(';').filter(Boolean).map(g => g.split('|')[1]).join(', ')
+  const sub = [a.client_name ? a.title : null, a.track_title, guestNames || null, a.project_title, workKind(a.kind as never)?.label].filter(Boolean).join(' · ')
   return short
     ? <span className="ev-line"><b>{who}</b> <time>{time(s)}</time></span>
     : <><b>{who}</b><time>{time(s)}–{time(e)}</time>{sub && <span className="ev-sub">{sub}</span>}</>
