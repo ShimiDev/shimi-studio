@@ -768,3 +768,14 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .lists2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }
 .lists2 h5 { margin: 0 0 6px; font-size: 14px; color: var(--mute); font-weight: 600 }
 .lists2 .cp-rows { max-height: 320px; overflow: auto }
+
+/* כרטיס לקוח: "לחדר" בשורת השם, וההליכה לחדר קורית בתוך הכרטיס */
+.card-top { display: flex; align-items: flex-start; gap: 8px }
+.card-top h3 { flex: 1; min-width: 0 }
+.card-top .go { margin-inline-start: 0; margin-top: -1px }
+.cgrid-cards.leaving { opacity: 1; filter: none }
+.cgrid-cards.leaving .card:not(.lifted) { opacity: .3; filter: blur(2px); transition: opacity .5s, filter .5s }
+.card.lifted { transform: none; border-color: color-mix(in srgb, var(--gold) 45%, transparent) }
+.card.lifted > :not(.ava) { opacity: .25; transition: opacity .3s }
+.door.in-card { border-width: 2px; border-radius: 8px 8px 0 0 }
+.door.in-card span { display: none }

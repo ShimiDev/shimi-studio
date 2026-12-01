@@ -40,7 +40,7 @@ export function ClientsPage() {
     if (!c || !card) return
     setBack(c.id)
     card.scrollIntoView({ block: 'nearest' })
-    requestAnimationFrame(() => walkBack(card.querySelector<HTMLElement>('.ava')!, c, () => setBack(null)))
+    requestAnimationFrame(() => walkBack(card.querySelector<HTMLElement>('.ava')!, c, () => setBack(null), card))
   }, [returning, data, doneReturning])
 
   const roomName = inRoom ? data?.find(x => x.id === inRoom)?.name ?? (clock?.client_id === inRoom ? clock.client_name : null) : null
@@ -52,7 +52,7 @@ export function ClientsPage() {
     setLeaving(c.id)
     const ava = card.querySelector<HTMLElement>('.ava')!
     card.classList.add('lifted')
-    walkOut(ava, c, () => { setLeaving(null); go({ page: 'control', clientId: c.id }) })
+    walkOut(ava, c, () => { setLeaving(null); go({ page: 'control', clientId: c.id }) }, card)
   }
 
   return (
@@ -83,7 +83,14 @@ export function ClientsPage() {
                 <div className="eq"><span /><span /><span /><span /></div>
               </div>
               <div>
-                <h3>{c.name}</h3>
+                <div className="card-top">
+                  <h3>{c.name}</h3>
+                  {inRoom && inRoom !== c.id
+                  ? <button className="go busy" type="button" aria-disabled="true" title={`${roomName ?? 'לקוח אחר'} בחדר עכשיו. כדי להכניס את ${c.name}, קודם מסיימים את הסשן`}
+                      onClick={e => { e.stopPropagation(); toast(`${roomName ?? 'לקוח אחר'} בחדר עכשיו. קודם לוחצים "סיום סשן" בחדר הבקרה`, true) }}>תפוס</button>
+                  : <button className="go" type="button" aria-label={`כניסה לחדר עם ${c.name}`}
+                      onClick={e => { e.stopPropagation(); enter(c, e.currentTarget.closest('.card') as HTMLElement) }}>לחדר ←</button>}
+                </div>
                 <div className="sub">{[(c.type_label ?? CLIENT_KINDS[c.kind]), activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
                 <div className="sub">תור הבא: {when(c.next_appt)}</div>
               </div>
@@ -97,11 +104,6 @@ export function ClientsPage() {
                   onClick={e => { e.stopPropagation(); if (working) stopClock(); else setMenu({ el: e.currentTarget, c }) }}>
                   {working ? `${wk!.label} · רץ` : '⏱ שעון עבודה'}
                 </button>
-                {inRoom && inRoom !== c.id
-                  ? <button className="go busy" type="button" aria-disabled="true" title={`${roomName ?? 'לקוח אחר'} בחדר עכשיו. כדי להכניס את ${c.name}, קודם מסיימים את הסשן`}
-                      onClick={e => { e.stopPropagation(); toast(`${roomName ?? 'לקוח אחר'} בחדר עכשיו. קודם לוחצים "סיום סשן" בחדר הבקרה`, true) }}>תפוס</button>
-                  : <button className="go" type="button" aria-label={`כניסה לחדר עם ${c.name}`}
-                      onClick={e => { e.stopPropagation(); enter(c, e.currentTarget.closest('.card') as HTMLElement) }}>לחדר ←</button>}
               </div>
             </div>
           )

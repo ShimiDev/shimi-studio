@@ -58,32 +58,57 @@ export function avatar(c: AvaClient): string {
   return url
 }
 
-/**
- * המעבר: הדמות קופצת מהכרטיס, הולכת לדלת זוהרת ונכנסת. כשנגמר, onDone.
- * בלי WebGL או עם "הפחתת תנועה" עוברים ישר.
- */
-export function walkOut(avaEl: HTMLElement, c: AvaClient, onDone: () => void) {
-  const o = overlay()
-  const door = document.getElementById('door')!, flash = document.getElementById('flash')!
-  if (!o || REDUCED) { onDone(); return }
+
+/** איפה מתרחשת ההליכה: בתוך הכרטיס (area), או על כל המסך כשאין כרטיס */
+function stage(o: NonNullable<ReturnType<typeof overlay>>, avaEl: HTMLElement, c: AvaClient, door: HTMLElement, area?: HTMLElement | null) {
   const W = window.innerWidth, H = window.innerHeight
   const cr = avaEl.getBoundingClientRect()
   o.canvas.style.display = 'block'
   o.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); o.r.setSize(W, H, false)
   const cam = new THREE.OrthographicCamera(0, W, H, 0, -1000, 1000); cam.position.z = 500
+  const sx = cr.left + cr.width / 2, sy = H - (cr.top + cr.height * .95)
+  if (area) {
+    // הכל קורה בתוך הכרטיס: הקנבס נחתך לגבולות הכרטיס, והדלת הקטנה בקצה השמאלי שלו
+    const a = area.getBoundingClientRect()
+    o.canvas.style.clipPath = `inset(${a.top}px ${W - a.right}px ${H - a.bottom}px ${a.left}px round 16px)`
+    door.classList.add('in-card')
+    const dw = 44, dh = Math.min(68, a.height - 22)
+    door.style.width = dw + 'px'; door.style.height = dh + 'px'
+    door.style.left = (a.left + 14) + 'px'; door.style.top = (a.bottom - 10 - dh) + 'px'
+    const scale = Math.max(26, Math.min(44, a.height * .3)) * (c.is_group ? .8 : 1)
+    return { cam, sx, sy, dx: a.left + 14 + dw / 2, dy: H - (a.bottom - 12), scale, speed: 3.2 }
+  }
+  o.canvas.style.clipPath = ''
+  door.classList.remove('in-card'); door.style.width = ''; door.style.height = ''
   const scale = Math.max(60, Math.min(90, W / 14)) * (c.is_group ? .8 : 1)
+  const dx = Math.max(70, W * .08)
+  const dy = Math.min(H - 60, Math.max(140, H * .35))
+  door.style.left = (dx - 42) + 'px'; door.style.top = (H - dy - 122) + 'px'
+  return { cam, sx, sy, dx, dy, scale, speed: 2.2 }
+}
+function unstage(o: NonNullable<ReturnType<typeof overlay>>, door: HTMLElement) {
+  o.r.clear(); o.canvas.style.display = 'none'; o.canvas.style.clipPath = ''
+  door.classList.remove('on')
+  setTimeout(() => { door.classList.remove('in-card'); door.style.width = ''; door.style.height = '' }, 400)
+}
+
+/**
+ * המעבר: הדמות קופצת מהכרטיס, הולכת לדלת זוהרת ונכנסת. כשנגמר, onDone.
+ * בלי WebGL או עם "הפחתת תנועה" עוברים ישר.
+ */
+export function walkOut(avaEl: HTMLElement, c: AvaClient, onDone: () => void, area?: HTMLElement | null) {
+  const o = overlay()
+  const door = document.getElementById('door')!, flash = document.getElementById('flash')!
+  if (!o || REDUCED) { onDone(); return }
+  const { cam, sx, sy, dx, dy, scale, speed } = stage(o, avaEl, c, door, area)
   const ch = new THREE.Group(); o.scene.add(ch)
   const cols = memberColors(c)
   const mates: Char[] = cols.map((cc, i) => {
     const m = makeChar(cc[0], cc[1]); m.position.x = (i - (cols.length - 1) / 2) * .55; m.position.z = i === 1 ? .2 : 0; ch.add(m); return m
   })
   ch.scale.setScalar(scale)
-  const sx = cr.left + cr.width / 2, sy = H - (cr.top + cr.height * .95)
-  // הדלת בצד שמאל של המסך (הכיוון "קדימה" בעברית)
-  const dx = Math.max(70, W * .08)
-  const dy = Math.min(H - 60, Math.max(140, H * .35))
-  door.style.left = (dx - 42) + 'px'; door.style.top = (H - dy - 122) + 'px'; door.classList.add('on')
-  const t0 = performance.now(), POP = 600, WALK = Math.max(1400, Math.min(2400, Math.hypot(sx - dx, sy - dy) * 2.2)), IN = 450, total = POP + WALK + IN
+  door.classList.add('on')
+  const t0 = performance.now(), POP = 600, WALK = Math.max(1200, Math.min(2400, Math.hypot(sx - dx, sy - dy) * speed)), IN = 450, total = POP + WALK + IN
   const dir = dx < sx ? 1 : -1
   const f = (now: number) => {
     const el = Math.max(0, now - t0), t = now / 1000
@@ -103,7 +128,7 @@ export function walkOut(avaEl: HTMLElement, c: AvaClient, onDone: () => void) {
     }
     o.r.render(o.scene, cam)
     if (el < total) { requestAnimationFrame(f); return }
-    o.scene.remove(ch); o.r.clear(); o.canvas.style.display = 'none'; door.classList.remove('on')
+    o.scene.remove(ch); unstage(o, door)
     onDone()
     setTimeout(() => { flash.style.opacity = '0' }, 140)
   }
@@ -113,27 +138,19 @@ export function walkOut(avaEl: HTMLElement, c: AvaClient, onDone: () => void) {
 /**
  * ההפך מ-walkOut: בסוף סשן הדמות יוצאת מהדלת, הולכת חזרה לכרטיס שלה ונכנסת אליו.
  */
-export function walkBack(avaEl: HTMLElement, c: AvaClient, onDone: () => void) {
+export function walkBack(avaEl: HTMLElement, c: AvaClient, onDone: () => void, area?: HTMLElement | null) {
   const o = overlay()
   const door = document.getElementById('door'), flash = document.getElementById('flash')
   if (!o || REDUCED || !door) { onDone(); return }
   if (flash) flash.style.opacity = '0'
-  const W = window.innerWidth, H = window.innerHeight
-  const cr = avaEl.getBoundingClientRect()
-  o.canvas.style.display = 'block'
-  o.r.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); o.r.setSize(W, H, false)
-  const cam = new THREE.OrthographicCamera(0, W, H, 0, -1000, 1000); cam.position.z = 500
-  const scale = Math.max(60, Math.min(90, W / 14)) * (c.is_group ? .8 : 1)
+  const { cam, sx, sy, dx, dy, scale, speed } = stage(o, avaEl, c, door, area)
   const ch = new THREE.Group(); o.scene.add(ch)
   const cols = memberColors(c)
   const mates: Char[] = cols.map((cc, i) => {
     const m = makeChar(cc[0], cc[1]); m.position.x = (i - (cols.length - 1) / 2) * .55; m.position.z = i === 1 ? .2 : 0; ch.add(m); return m
   })
-  const sx = cr.left + cr.width / 2, sy = H - (cr.top + cr.height * .95)
-  const dx = Math.max(70, W * .08)
-  const dy = Math.min(H - 60, Math.max(140, H * .35))
-  door.style.left = (dx - 42) + 'px'; door.style.top = (H - dy - 122) + 'px'; door.classList.add('on')
-  const t0 = performance.now(), OUT = 450, WALK = Math.max(1400, Math.min(2400, Math.hypot(sx - dx, sy - dy) * 2.2)), DROP = 550, total = OUT + WALK + DROP
+  door.classList.add('on')
+  const t0 = performance.now(), OUT = 450, WALK = Math.max(1200, Math.min(2400, Math.hypot(sx - dx, sy - dy) * speed)), DROP = 550, total = OUT + WALK + DROP
   const dir = sx > dx ? 1 : -1
   const f = (now: number) => {
     const el = Math.max(0, now - t0), t = now / 1000
@@ -153,7 +170,7 @@ export function walkBack(avaEl: HTMLElement, c: AvaClient, onDone: () => void) {
     }
     o.r.render(o.scene, cam)
     if (el < total) { requestAnimationFrame(f); return }
-    o.scene.remove(ch); o.r.clear(); o.canvas.style.display = 'none'; door.classList.remove('on')
+    o.scene.remove(ch); unstage(o, door)
     onDone()
   }
   requestAnimationFrame(f)
