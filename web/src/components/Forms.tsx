@@ -1,17 +1,19 @@
 // כל הטפסים של המערכת. כל טופס: שדות עם תווית מעל, המרה משקלים לאגורות, ושמירה לשרת.
 import { useEffect, useMemo, useState } from 'react'
 import { Combo, type ComboItem } from './Combo'
+import { ContactPicker } from './Tracks'
 import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { Modal, FormShell } from './Modal'
 import { entrySeconds } from '../../../shared/time'
 import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours, avaBg } from '../format'
 import { avatar } from '../three/overlay'
+import { colorsFromName, CLOTHES_COLORS, ACCENT_COLORS } from '../../../shared/colors'
 import {
   CLIENT_KINDS, PAY_METHODS, EXPENSE_CATEGORIES, BILLING_MODES, WORK_PICK, workKind,
   PRODUCT_UNITS, PROJECT_STAGES, type ProjectStage,
   type Client, type ClientType, type Project, type ClientSummary, type ChargePreview, type Appointment, type BillingMode, type Product,
-  type Payment, type Expense, type Charge, type TimeEntry,
+  type Payment, type Expense, type Charge, type TimeEntry, type Track,
 } from '../../../shared/types'
 
 /** סוגי עבודה לבחירה: הקלטה, עריכה, מיקס. סשן ישן מסוג אחר ממשיך להציג את הסוג שלו */
@@ -136,6 +138,43 @@ function LogoField({ client, colors, value, onChange }: {
   )
 }
 
+/** צבע הבגדים של הדמות: דמות גדולה בתצוגה חיה, צבעים מוכנים בלחיצה, וכל צבע אחר מהבוחר */
+function AvatarColors({ colors, onChange }: {
+  colors: { color_a: string; color_b: string; is_group: boolean }; onChange(k: 'color_a' | 'color_b', v: string): void
+}) {
+  const img = avatar({ color_a: colors.color_a, color_b: colors.color_b, is_group: colors.is_group ? 1 : 0 })
+  const row = (k: 'color_a' | 'color_b', label: string, list: string[]) => {
+    const cur = colors[k].toLowerCase()
+    const custom = !list.includes(cur)
+    return (
+      <div className="ac-row" role="radiogroup" aria-label={label}>
+        <span className="ac-label">{label}</span>
+        <div className="ac-sw">
+          {list.map(c => <button key={c} type="button" role="radio" aria-checked={cur === c} aria-label={c} className={`ac-dot ${cur === c ? 'on' : ''}`}
+            style={{ background: c }} onClick={() => onChange(k, c)} />)}
+          <label className={`ac-dot ac-custom ${custom ? 'on' : ''}`} title="צבע אחר" style={custom ? { background: colors[k] } : undefined}>
+            <span aria-hidden="true">{custom ? '' : '+'}</span>
+            <input type="color" value={colors[k]} aria-label={`${label}: צבע אחר`} onChange={e => onChange(k, e.target.value)} />
+          </label>
+        </div>
+      </div>
+    )
+  }
+  return (
+    <div className="field avacolors"><span>צבעי הדמות</span>
+      <div className="ac-box">
+        <div className="ac-prev" style={{ background: `linear-gradient(160deg, ${colors.color_a}33, ${colors.color_b}44)` }}>
+          {img && <img src={img} alt="תצוגה של הדמות" width={112} height={112} />}
+        </div>
+        <div className="ac-rows">
+          {row('color_a', 'בגדים', CLOTHES_COLORS)}
+          {row('color_b', 'נעליים ואוזניות', ACCENT_COLORS)}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** סוג לקוח: שבבים לבחירה בלחיצה אחת, ו"+ סוג חדש" שמוסיף במקום בלי לצאת מהטופס */
 function TypePicker({ value, onChange }: { value: string; onChange(t: ClientType): void }) {
   const { fail } = useStore()
@@ -174,12 +213,18 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
     notes: client?.notes ?? '', project_title: '', color_a: client?.color_a ?? '', color_b: client?.color_b ?? '',
   })
   const [logo, setLogo] = useState<string | null | undefined>(undefined)
+  // לקוח חדש בלי בחירה: הצבעים נגזרים מהשם (כמו בשרת), כך שהתצוגה היא מה שיישמר
+  const [nameA, nameB] = colorsFromName(f.v.name.trim() || '?')
+  const colors = { color_a: f.v.color_a || nameA, color_b: f.v.color_b || nameB, is_group: f.v.is_group }
   const save = () => f.run(async () => {
     if (!f.v.name.trim()) throw new ApiError('צריך שם', 400)
     const payload = {
       name: f.v.name, type_id: f.v.type_id || null, is_group: f.v.is_group, phone: f.v.phone || null, email: f.v.email || null,
       hourly_rate: toAgorot(f.v.hourly_rate), notes: f.v.notes || null,
-      ...(client ? { color_a: f.v.color_a, color_b: f.v.color_b } : { project_title: f.v.project_title || null }),
+      ...(client ? { color_a: f.v.color_a, color_b: f.v.color_b } : {
+        project_title: f.v.project_title || null,
+        ...(f.v.color_a ? { color_a: f.v.color_a } : {}), ...(f.v.color_b ? { color_b: f.v.color_b } : {}),
+      }),
     }
     const c = client ? await api.patch<Client>(`/clients/${client.id}`, payload) : await api.post<Client>('/clients', payload)
     let logoFailed = false
@@ -207,14 +252,9 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client; onCl
         <TypePicker value={f.v.type_id} onChange={t => f.setV(s => ({ ...s, type_id: t.id, is_group: client ? s.is_group : !!t.is_group }))} />
         <label className="field"><span>תעריף לשעה (₪)</span><input inputMode="decimal" value={f.v.hourly_rate} onChange={f.set('hourly_rate')} placeholder="לפי ההגדרות" /></label>
         <label className="check"><input type="checkbox" checked={f.v.is_group} onChange={f.set('is_group')} />הרכב (שלוש דמויות בחלון)</label>
-        <LogoField client={client} colors={{ color_a: f.v.color_a, color_b: f.v.color_b, is_group: f.v.is_group }} value={logo} onChange={setLogo} />
+        <AvatarColors colors={colors} onChange={(k, v) => f.setV(s => ({ ...s, [k]: v }))} />
+        <LogoField client={client} colors={colors} value={logo} onChange={setLogo} />
         {!client && <label className="field"><span>פרויקט ראשון (לא חובה)</span><input value={f.v.project_title} onChange={f.set('project_title')} placeholder="למשל: אלבום בכורה" /></label>}
-        {client && (
-          <div className="fields2">
-            <label className="field"><span>צבע ראשי של הדמות</span><input type="color" value={f.v.color_a} onChange={f.set('color_a')} /></label>
-            <label className="field"><span>צבע משני</span><input type="color" value={f.v.color_b} onChange={f.set('color_b')} /></label>
-          </div>
-        )}
         <label className="field"><span>הערות</span><textarea value={f.v.notes} onChange={f.set('notes')} /></label>
       </FormShell>
     </Modal>
@@ -425,35 +465,57 @@ export function ChargeEditForm({ charge, onClose }: { charge: Charge; onClose():
 }
 
 // ---------------- תור ----------------
-export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?: Appointment; clientId?: string; start?: Date; end?: Date; onClose(): void }) {
+type Guest = { id: string; name: string; email: string | null; sent?: boolean }
+/** "id|שם|מייל|נשלח;..." מהשרת → רשימה */
+const parseGuests = (g: string | null | undefined): Guest[] => (g ?? '').split(';').filter(Boolean).map(x => { const [id, name, email, sent] = x.split('|'); return { id, name, email: email || null, sent: !!sent } })
+
+export function AppointmentForm({ appt, clientId, projectId, trackId, guests: guests0, title: title0, start, end, onClose }: {
+  appt?: Appointment; clientId?: string; projectId?: string; trackId?: string; guests?: Guest[]; title?: string; start?: Date; end?: Date; onClose(): void
+}) {
   const { bump, toast } = useStore()
   const mail = useData<{ configured: boolean }>('/email')
   const s0 = appt ? new Date(appt.starts_at) : (start ?? nextHour())
   const dur = appt ? (Date.parse(appt.ends_at) - Date.parse(appt.starts_at)) / 60000 : start && end ? Math.round((end.getTime() - start.getTime()) / 60000) : 180
-  const f = useForm({ client_id: appt?.client_id ?? clientId ?? '', project_id: appt?.project_id ?? '', title: appt?.title ?? '', kind: appt?.kind ?? 'recording', starts: toLocalInput(s0), minutes: String(dur), notes: appt?.notes ?? '', send: true })
+  const f = useForm({ client_id: appt?.client_id ?? clientId ?? '', project_id: appt?.project_id ?? projectId ?? '', track_id: appt?.track_id ?? trackId ?? '', title: appt?.title ?? title0 ?? '', kind: appt?.kind ?? 'recording', starts: toLocalInput(s0), minutes: String(dur), notes: appt?.notes ?? '', send: true })
   const clients = useData<ClientSummary[]>('/clients')
   const client = clients.data?.find(c => c.id === f.v.client_id)
   // תור חדש: ברירת המחדל היא הפרויקט הפעיל של הלקוח. בעריכה נשאר מה שנשמר
-  const [picked, setPicked] = useState(!!appt)
+  const [picked, setPicked] = useState(!!appt || !!projectId)
+  // מוזמנים מאנשי הקשר (אמני הרצועה ועוד). מקבלים זימון ליומן כמו הלקוח
+  const [guests, setGuests] = useState<Guest[]>(appt ? parseGuests(appt.guests) : guests0 ?? [])
+  const proj = useData<{ tracks: Track[] }>(f.v.project_id ? `/projects/${f.v.project_id}` : null)
+  const trackList = proj.data?.tracks ?? []
+  const pickTrack = (id: string) => {
+    const t = trackList.find(x => x.id === id)
+    f.setV(s => ({ ...s, track_id: id, title: !s.title || trackList.some(x => x.title === s.title) ? (t?.title ?? '') : s.title }))
+    // האמנים של הרצועה נכנסים למוזמנים
+    if (t) setGuests(g => [...g, ...t.artists.filter(a => !g.some(x => x.id === a.id)).map(a => ({ id: a.id, name: a.name, email: a.email }))])
+  }
   useDefaultProject(f.v.client_id, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) })
   // לקוח שהתחלף בתור מקבל זימון חדש לכתובת שלו, לא לכתובת של הלקוח הקודם
   const sameClient = !appt || f.v.client_id === (appt.client_id ?? '')
   const email = (sameClient ? appt?.invite_email : null) ?? client?.email ?? null
-  const canMail = !!mail.data?.configured && !!f.v.client_id && !!email
-  const invited = !!appt?.invite_sent_at && sameClient
+  const guestMails = guests.filter(g => g.email)
+  const recipients = [...(email ? [email] : []), ...guestMails.map(g => g.name)]
+  const canMail = !!mail.data?.configured && recipients.length > 0
+  const invited = (!!appt?.invite_sent_at && sameClient) || guests.some(g => g.sent)
   let mailFailed = false
-  const send = async (id: string, kind: 'invite' | 'update' | 'cancel') => {
-    try { const r = await api.post<{ to: string }>(`/appointments/${id}/send`, { kind }); return r.to }
+  const send = async (id: string, kind: 'invite' | 'update' | 'cancel', only_new = false) => {
+    try { const r = await api.post<{ to: string }>(`/appointments/${id}/send`, { kind, only_new }); return r.to }
     catch (e) { mailFailed = true; toast(e instanceof ApiError ? `התור נשמר, אבל המייל לא נשלח: ${e.message}` : 'המייל לא נשלח', true); return null }
   }
   const save = () => f.run(async () => {
     const starts = fromLocalInput(f.v.starts), mins = Number(f.v.minutes)
     if (!(mins > 0)) throw new ApiError('משך לא תקין', 400)
-    const body = { client_id: f.v.client_id || null, project_id: (f.v.client_id && f.v.project_id) || null, title: f.v.title || null, kind: f.v.kind, starts_at: starts, ends_at: new Date(Date.parse(starts) + mins * 60000).toISOString(), notes: f.v.notes || null }
+    const pid = (f.v.client_id && f.v.project_id) || null
+    const body = { client_id: f.v.client_id || null, project_id: pid, track_id: (pid && f.v.track_id) || null, contact_ids: guests.map(g => g.id), title: f.v.title || null, kind: f.v.kind, starts_at: starts, ends_at: new Date(Date.parse(starts) + mins * 60000).toISOString(), notes: f.v.notes || null }
     if (appt) {
       await api.patch(`/appointments/${appt.id}`, body)
       const moved = body.starts_at !== new Date(appt.starts_at).toISOString() || body.ends_at !== new Date(appt.ends_at).toISOString()
-      const to = invited && moved && f.v.send && canMail ? await send(appt.id, 'update') : null
+      // מועד שזז: עדכון לכולם. מוזמן חדש בלי שינוי מועד: זימון רק לו
+      const fresh = guests.some(g => g.email && !g.sent) && invited
+      const to = invited && moved && f.v.send && canMail ? await send(appt.id, 'update')
+        : fresh && f.v.send && canMail ? await send(appt.id, 'invite', true) : null
       if (!mailFailed) toast(to ? `התור עודכן ונשלח עדכון ל-${to}` : 'התור עודכן')
     } else {
       const r = await api.post<{ id: string }>('/appointments', body)
@@ -493,7 +555,19 @@ export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?
           <button className="btn small danger" type="button" disabled={f.busy} onClick={remove}>מחיקה</button>
         </>}>
         <ClientSelect value={f.v.client_id} onChange={v => { setPicked(false); f.setV(s => ({ ...s, client_id: v, project_id: '' })) }} allowNone="בלי לקוח (תור אישי)" />
-        <ProjectSelect clientId={f.v.client_id} any value={f.v.project_id} onChange={(v, cid) => { setPicked(true); f.setV(s => ({ ...s, project_id: v, client_id: cid ?? s.client_id })) }} />
+        <ProjectSelect clientId={f.v.client_id} any value={f.v.project_id} onChange={(v, cid) => { setPicked(true); f.setV(s => ({ ...s, project_id: v, track_id: '', client_id: cid ?? s.client_id })) }} />
+        {f.v.project_id && trackList.length > 0 && <div className="field"><span>רצועה</span>
+          <Combo items={trackList.map((t, i) => ({ id: t.id, label: `${i + 1}. ${t.title}`, sub: t.artists.map(a => a.name).join(', ') || null }))} value={f.v.track_id}
+            onChange={id => id ? pickTrack(id) : f.setV(s => ({ ...s, track_id: '' }))} none="בלי רצועה מסוימת" placeholder="הקלידו שם רצועה…" ariaLabel="רצועה" />
+        </div>}
+        <div className="field"><span>מוזמנים (מקבלים זימון ליומן)</span>
+          <div className="chips">
+            {guests.map(g => <span key={g.id} className="achip"><span className="achip-main static"><span>{g.name}</span>{!g.email && <span className="achip-warn">בלי מייל</span>}</span>
+              <button type="button" className="achip-x" aria-label={`הסרת ${g.name}`} onClick={() => setGuests(x => x.filter(y => y.id !== g.id))}>×</button></span>)}
+            <div className="track-add-artist"><ContactPicker skip={guests.map(g => g.id)} placeholder="+ אמן או איש קשר" ariaLabel="הוספת מוזמן"
+              onPick={c => setGuests(x => [...x, { id: c.id, name: c.name, email: c.email }])} /></div>
+          </div>
+        </div>
         <div className="fields2">
           <label className="field"><span>מתי</span><input type="datetime-local" value={f.v.starts} onChange={f.set('starts')} /></label>
           <label className="field"><span>משך (דקות)</span>
@@ -508,15 +582,15 @@ export function AppointmentForm({ appt, clientId, start, end, onClose }: { appt?
           <label className="field"><span>כותרת (לא חובה)</span><input value={f.v.title} onChange={f.set('title')} placeholder="למשל: ווקאל לסינגל" /></label>
         </div>
         <label className="field"><span>הערות</span><textarea value={f.v.notes} onChange={f.set('notes')} /></label>
-        {f.v.client_id && (
+        {(f.v.client_id || guests.length > 0) && (
           <div className="invite-box">
             {!mail.data?.configured ? <span className="mute">זימון במייל: צריך לחבר את תיבת המייל במסך ההגדרות.</span>
-              : !email ? <span className="mute">ללקוח אין מייל. מוסיפים אותו בכרטיס הלקוח ואז אפשר לשלוח זימון.</span>
+              : !recipients.length ? <span className="mute">{guests.length ? 'למוזמנים וללקוח אין מייל. לחיצה על שם איש קשר בפרויקט מאפשרת להוסיף מייל.' : 'ללקוח אין מייל. מוסיפים אותו בכרטיס הלקוח ואז אפשר לשלוח זימון.'}</span>
                 : <>
-                  {invited && <span className="pill ok">זימון נשלח ל-{appt!.invite_email}</span>}
+                  {invited && <span className="pill ok">זימון נשלח{appt?.invite_email ? ` ל-${appt.invite_email}` : ''}{guests.some(g => g.sent) ? ` · ${guests.filter(g => g.sent).map(g => g.name).join(', ')}` : ''}</span>}
                   {appt?.reminder_sent_at && <span className="pill">תזכורת נשלחה</span>}
                   <label className="check"><input type="checkbox" checked={f.v.send} onChange={f.set('send')} />
-                    {!appt ? `לשלוח זימון ליומן ל-${email}` : invited ? 'לשלוח ללקוח עדכון אם המועד משתנה או מתבטל' : `לשלוח זימון ל-${email}`}</label>
+                    {!appt ? `לשלוח זימון ליומן ל: ${recipients.join(', ')}` : invited ? 'לשלוח עדכון למוזמנים אם המועד משתנה או מתבטל' : `לשלוח זימון ל: ${recipients.join(', ')}`}</label>
                   {appt && appt.status === 'scheduled' && <button className="btn small" type="button" disabled={f.busy} onClick={sendNow}>{invited ? 'שליחה חוזרת עכשיו' : 'שליחת זימון עכשיו'}</button>}
                 </>}
           </div>
@@ -562,21 +636,22 @@ export function ExpenseForm({ expense, onClose }: { expense?: Expense; onClose()
 export function ManualTimeForm({ clientId, entry, onClose }: { clientId: string; entry?: TimeEntry; onClose(): void }) {
   const { bump, toast } = useStore()
   const f = useForm(entry
-    ? { project_id: entry.project_id ?? '', kind: entry.kind as string, started: toLocalInput(entry.started_at), minutes: String(Math.max(1, Math.round(entrySeconds(entry) / 60))), notes: entry.notes ?? '' }
-    : { project_id: '', kind: 'edit', started: toLocalInput(new Date(Date.now() - 2 * 3600e3)), minutes: '120', notes: '' })
+    ? { project_id: entry.project_id ?? '', kind: entry.kind as string, started: toLocalInput(entry.started_at), minutes: String(Math.max(1, Math.round(entrySeconds(entry) / 60))), notes: entry.notes ?? '', title: entry.title ?? '' }
+    : { project_id: '', kind: 'edit', started: toLocalInput(new Date(Date.now() - 2 * 3600e3)), minutes: '120', notes: '', title: '' })
   // מציגים מראש לאיזה פרויקט השעות ייכנסו. "בלי פרויקט" שנבחר במפורש נשמר כך
   const [picked, setPicked] = useState(!!entry)
   useDefaultProject(clientId, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) })
   const save = () => f.run(async () => {
     const minutes = Number(f.v.minutes)
     if (!Number.isInteger(minutes) || minutes < 1) throw new ApiError('כמה דקות? מספר שלם', 400)
-    const body = { project_id: f.v.project_id || null, kind: f.v.kind, started_at: fromLocalInput(f.v.started), minutes, notes: f.v.notes || null }
+    const body = { project_id: f.v.project_id || null, kind: f.v.kind, started_at: fromLocalInput(f.v.started), minutes, notes: f.v.notes || null, title: f.v.title.trim() || null }
     if (entry) await api.patch(`/time/${entry.id}`, body); else await api.post('/time', { ...body, client_id: clientId })
     bump(); toast(entry ? 'הסשן עודכן' : 'השעות נרשמו'); onClose()
   })
   return (
     <Modal title={entry ? 'עריכת סשן' : 'הוספת שעות ידנית'} onClose={onClose}>
       <FormShell onSubmit={save} busy={f.busy} error={f.error} onCancel={onClose}>
+        <label className="field"><span>כותרת</span><input value={f.v.title} maxLength={160} onChange={f.set('title')} placeholder="למשל: עריכת ווקאל לשיר 3" /></label>
         <ProjectSelect clientId={clientId} value={f.v.project_id} onChange={v => { setPicked(true); f.setV(s => ({ ...s, project_id: v })) }} />
         <div className="fields2">
           <label className="field"><span>סוג עבודה</span>

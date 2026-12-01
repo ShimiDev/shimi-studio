@@ -3,10 +3,11 @@ import { useMemo, useState } from 'react'
 import { api } from '../api'
 import { useStore, useData } from '../store'
 import { avatar } from '../three/overlay'
-import { money, hours, time, date, when, spoken, avaBg, activeProjects } from '../format'
+import { money, hours, time, date, when, spoken, avaBg, activeProjects, noteWhere } from '../format'
 import { WorkMenu, ActionMenu } from '../components/WorkMenu'
 import { QuickNote } from '../components/QuickNote'
 import { PaymentForm, ChargeForm, ChargeEditForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm } from '../components/Forms'
+import { SessionTitle } from '../components/SessionTitle'
 import { entrySeconds } from '../../../shared/time'
 import {
   CLIENT_KINDS, PAY_METHODS, PROJECT_STAGES, workKind,
@@ -56,6 +57,9 @@ export function ClientPage({ clientId }: { clientId: string }) {
     try { await api.del(path); S.bump(); S.toast('נמחק') } catch (e) { S.fail(e) }
   }
   // סשן שנכנס לפרויקט הלא נכון (למשל כשיש ללקוח שני פרויקטים פעילים) עובר מכאן
+  const retitle = async (id: string, title: string) => {
+    try { await api.patch(`/time/${id}`, { title: title || null }); S.bump() } catch (e) { S.fail(e) }
+  }
   const moveSession = async (t: TimeEntry, projectId: string | null) => {
     try { await api.patch(`/time/${t.id}`, { project_id: projectId }); S.bump(); S.toast(projectId ? 'הסשן הועבר לפרויקט' : 'הסשן הוצא מהפרויקט') } catch (e) { S.fail(e) }
   }
@@ -180,8 +184,8 @@ export function ClientPage({ clientId }: { clientId: string }) {
               <span className="grow">{t.text}</span>{t.due_at && <span className="mute nowrap">עד {when(t.due_at)}</span>}</label>)}</>}
           {d.notes.length > 0 && <><div className="cp-sub">הערות</div>
             <div className="cp-rows">{d.notes.map(n => <div key={n.id} className="cp-row cp-note-row">
-              <span className="nowrap mute">{date(n.created_at)}</span>
-              <span className="grow">{n.text}</span>
+              <span className="nowrap mute">{date(n.created_at)} <span className="num">{time(n.created_at)}</span></span>
+              <span className="grow">{n.text}{noteWhere(n) && <small className="note-at">{noteWhere(n)}</small>}</span>
               <button className="btn small ghost" type="button" onClick={() => del(`/notes/${n.id}`, 'למחוק את ההערה?')}>מחיקה</button>
             </div>)}</div></>}
           {doneTasks.length > 0 && <details className="cp-done"><summary className="cp-sub">משימות שבוצעו ({doneTasks.length})</summary>
@@ -203,7 +207,8 @@ export function ClientPage({ clientId }: { clientId: string }) {
         {tab === 'time' && (d.time.length ? <div className="cp-rows">
           {d.time.map(t => <div key={t.id} className="cp-row">
             <span className="nowrap">{date(t.started_at)}</span>
-            <span className="grow"><span className="kind-dot" style={{ background: workKind(t.kind).color }} />{workKind(t.kind).label}{t.is_client_present ? ' · REC' : ''}</span>
+            <span className="grow"><span className="kind-dot" style={{ background: workKind(t.kind).color }} />{workKind(t.kind).label}{t.is_client_present ? ' · REC' : ''}
+              <SessionTitle value={t.title} onSave={title => retitle(t.id, title)} /></span>
             <span className="nowrap">{t.ended_at ? spoken(entrySeconds(t)) : 'רץ עכשיו'}</span>
             {d.projects.length > 0 && (t.charge_id
               ? <span className="mute nowrap">{d.projects.find(p => p.id === t.project_id)?.title ?? 'בלי פרויקט'}</span>

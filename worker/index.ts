@@ -15,6 +15,7 @@ import { email } from './routes/email'
 import { products } from './routes/products'
 import { notes } from './routes/notes'
 import { clientTypes } from './routes/clientTypes'
+import { contacts, tracks, projectPeople } from './routes/tracks'
 import { documents, syncRecent } from './routes/documents'
 import { sumitRoutes } from './routes/sumit'
 import { finance, draws } from './routes/finance'
@@ -43,6 +44,9 @@ app.route('/email', email)
 app.route('/products', products)
 app.route('/notes', notes)
 app.route('/client-types', clientTypes)
+app.route('/contacts', contacts)
+app.route('/tracks', tracks)
+app.route('/projects', projectPeople)
 app.route('/documents', documents)
 app.route('/sumit', sumitRoutes)
 app.route('/finance', finance)

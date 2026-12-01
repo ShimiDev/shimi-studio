@@ -6,7 +6,11 @@ import { body, str, iso, oneOf } from '../lib/validate'
 import type { Appointment, Reminder } from '../../shared/types'
 import { sendApptMail } from '../lib/apptmail'
 
-const APPT_SQL = `SELECT a.*, c.name AS client_name, c.color_a, c.email AS client_email, p.title AS project_title FROM appointments a LEFT JOIN clients c ON c.id = a.client_id LEFT JOIN projects p ON p.id = a.project_id`
+const APPT_SQL = `SELECT a.*, c.name AS client_name, c.color_a, c.email AS client_email, p.title AS project_title, t.title AS track_title,
+  (SELECT group_concat(k.id || '|' || replace(k.name, ';', ',') || '|' || COALESCE(k.email, '') || '|' || COALESCE(ac.invite_sent_at, ''), ';')
+     FROM appointment_contacts ac JOIN contacts k ON k.id = ac.contact_id WHERE ac.appointment_id = a.id) AS guests
+  FROM appointments a LEFT JOIN clients c ON c.id = a.client_id LEFT JOIN projects p ON p.id = a.project_id LEFT JOIN tracks t ON t.id = a.track_id`
+export const APPT_LIST_SQL = APPT_SQL
 
 export const appointments = new Hono<AppEnv>()
 
@@ -29,6 +33,28 @@ async function checkProject(db: D1Database, projectId: string | null, clientId: 
   return projectId
 }
 
+/** רצועה לתור: חייבת להיות של הפרויקט של התור */
+async function checkTrack(db: D1Database, trackId: string | null, projectId: string | null) {
+  if (!trackId) return null
+  if (!projectId) fail(400, 'אי אפשר לשייך רצועה לתור בלי פרויקט')
+  must(await first(db, `SELECT id FROM tracks WHERE id = ? AND project_id = ?`, trackId, projectId), 'הרצועה לא נמצאה בפרויקט הזה')
+  return trackId
+}
+
+/** המוזמנים לתור (אנשי קשר). מחליף את הרשימה, ושומר מתי נשלח זימון למי שנשאר */
+async function setGuests(db: D1Database, apptId: string, raw: unknown) {
+  if (!Array.isArray(raw)) return
+  const ids = [...new Set(raw.filter((x): x is string => typeof x === 'string'))].slice(0, 30)
+  if (ids.length) {
+    const found = await all<{ id: string }>(db, `SELECT id FROM contacts WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids)
+    if (found.length !== ids.length) fail(400, 'אחד המוזמנים לא נמצא')
+  }
+  await db.batch([
+    db.prepare(`DELETE FROM appointment_contacts WHERE appointment_id = ? AND contact_id NOT IN (${ids.map(() => '?').join(',') || "''"})`).bind(apptId, ...ids),
+    ...ids.map(id => db.prepare(`INSERT OR IGNORE INTO appointment_contacts (appointment_id, contact_id) VALUES (?,?)`).bind(apptId, id)),
+  ])
+}
+
 appointments.get('/', async c => {
   const from = c.req.query('from'); const to = c.req.query('to')
   if (!from || !to) fail(400, 'חסר טווח תאריכים')
@@ -44,12 +70,14 @@ appointments.post('/', async c => {
   const client_id = str(b, 'client_id')
   if (client_id) must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, client_id), 'הלקוח לא נמצא')
   const project_id = await checkProject(c.env.DB, str(b, 'project_id'), client_id)
+  const track_id = await checkTrack(c.env.DB, str(b, 'track_id'), project_id)
   await assertFree(c.env.DB, starts, ends, null)
   const id = uid()
   await run(c.env.DB,
-    `INSERT INTO appointments (id, client_id, project_id, title, kind, starts_at, ends_at, notes) VALUES (?,?,?,?,?,?,?,?)`,
-    id, client_id, project_id, str(b, 'title', { max: 160 }), str(b, 'kind', { max: 40 }) ?? 'recording',
+    `INSERT INTO appointments (id, client_id, project_id, track_id, title, kind, starts_at, ends_at, notes) VALUES (?,?,?,?,?,?,?,?,?)`,
+    id, client_id, project_id, track_id, str(b, 'title', { max: 160 }), str(b, 'kind', { max: 40 }) ?? 'recording',
     starts, ends, str(b, 'notes', { max: 2000 }))
+  await setGuests(c.env.DB, id, b.contact_ids)
   const appt = await first<Appointment>(c.env.DB, `${APPT_SQL} WHERE a.id = ?`, id)
   return c.json(appt, 201)
 })
@@ -72,6 +100,10 @@ appointments.patch('/:id', async c => {
   // פרויקט: נשאר כמו שהיה אם לא נשלח, אבל מתנקה אם הלקוח התחלף
   const project_id = 'project_id' in b ? await checkProject(c.env.DB, str(b, 'project_id'), newClient)
     : newClient === cur.client_id ? cur.project_id : null
+  const track_id = 'track_id' in b ? await checkTrack(c.env.DB, str(b, 'track_id'), project_id)
+    : project_id === cur.project_id ? cur.track_id ?? null : null
+  await setGuests(c.env.DB, id, b.contact_ids)
+  await run(c.env.DB, `UPDATE appointments SET track_id = ? WHERE id = ?`, track_id, id)
   await run(c.env.DB,
     `UPDATE appointments SET client_id = ?, project_id = ?, title = ?, kind = ?, starts_at = ?, ends_at = ?, status = ?, notes = ?, updated_at = ? WHERE id = ?`,
     newClient, project_id,
@@ -89,7 +121,7 @@ appointments.post('/:id/send', async c => {
   const b = await body(c.req.raw)
   const kind = oneOf(b, 'kind', ['invite', 'update', 'cancel', 'reminder'] as const)
   try {
-    const r = await sendApptMail(c.env, c.req.param('id'), kind, { email: str(b, 'email', { max: 200 }), note: str(b, 'note', { max: 1000 }) })
+    const r = await sendApptMail(c.env, c.req.param('id'), kind, { email: str(b, 'email', { max: 200 }), note: str(b, 'note', { max: 1000 }), onlyNew: b.only_new === true })
     return c.json({ ok: true, ...r, appt: await first<Appointment>(c.env.DB, `${APPT_SQL} WHERE a.id = ?`, c.req.param('id')) })
   } catch (e) {
     fail(400, e instanceof Error ? e.message : 'השליחה נכשלה')

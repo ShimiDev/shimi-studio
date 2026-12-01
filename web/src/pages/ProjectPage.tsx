@@ -3,12 +3,14 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useStore, useData } from '../store'
-import { money, hours, time, date } from '../format'
+import { money, hours, time, date, when, noteWhere } from '../format'
 import { ActionMenu } from '../components/WorkMenu'
-import { ChargeForm, PaymentForm, ProjectForm } from '../components/Forms'
+import { ChargeForm, PaymentForm, ProjectForm, AppointmentForm } from '../components/Forms'
+import { TracksPanel, PeoplePanel } from '../components/Tracks'
+import { SessionTitle } from '../components/SessionTitle'
 import {
   BILLING_MODES, PAY_METHODS, PROJECT_STAGES, workKind, type ProjectStage,
-  type BillingMode, type Charge, type Client, type Note, type Payment, type Project, type TimeEntry,
+  type BillingMode, type Charge, type Client, type Note, type Track, type ProjectContact, type Appointment, type Payment, type Project, type TimeEntry,
 } from '../../../shared/types'
 
 interface Summary {
@@ -20,6 +22,9 @@ interface Summary {
   charges: Charge[]
   payments: Payment[]
   notes: Note[]
+  tracks: Track[]
+  contacts: ProjectContact[]
+  appointments: Appointment[]
   by_kind: { kind: string; sessions: number; seconds: number; open_seconds: number }[]
   unassigned: { n: number; seconds: number }
   running: boolean
@@ -32,7 +37,9 @@ const hh = (s: number) => (Math.round(s / 36) / 100).toLocaleString('he-IL', { m
 export function ProjectPage({ projectId }: { projectId: string }) {
   const S = useStore()
   const { data: d } = useData<Summary>(`/projects/${projectId}`)
-  const [dialog, setDialog] = useState<null | 'charge' | 'pay' | 'edit'>(null)
+  const [dialog, setDialog] = useState<null | 'charge' | 'pay' | 'edit' | 'appt'>(null)
+  const [book, setBook] = useState<Track | null>(null)
+  const [openAppt, setOpenAppt] = useState<Appointment | null>(null)
   const [moreEl, setMoreEl] = useState<HTMLElement | null>(null)
 
   if (!d) return <div className="empty">טוען…</div>
@@ -96,6 +103,25 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {quote && <div className="panel pj-quote"><div className="row" style={{ justifyContent: 'space-between' }}><span className="mute">התקדמות מול ההצעה</span><b>{quote.label}</b></div>
         <div className="progress"><i style={{ width: `${Math.min(100, (quote.now / quote.of) * 100)}%` }} /></div></div>}
 
+      <div className="pj-work no-print">
+        <TracksPanel projectId={p.id} tracks={d.tracks} onBook={t => setBook(t)} />
+        <div className="pj-side">
+          <section className="panel">
+            <div className="tracks-head"><h4>תורים מוזמנים{d.appointments.length > 0 && <small className="mute"> {d.appointments.length}</small>}</h4>
+              <button className="btn small" type="button" onClick={() => setDialog('appt')}>+ תור</button></div>
+            {d.appointments.length ? <div className="cp-rows">{d.appointments.map(a => {
+              const guests = (a.guests ?? '').split(';').filter(Boolean).map(g => g.split('|')[1]).join(', ')
+              return <button key={a.id} type="button" className="cp-row" onClick={() => setOpenAppt(a)}>
+                <span className="nowrap">{when(a.starts_at)}</span>
+                <span className="grow">{[a.track_title ?? a.title, guests].filter(Boolean).join(' · ') || workKind(a.kind as never).label}</span>
+                {(a.invite_sent_at || (a.guests ?? '').includes('|20')) && <span className="pill ok">זומן</span>}
+              </button>
+            })}</div> : <div className="empty">אין תורים מוזמנים לפרויקט.</div>}
+          </section>
+          <PeoplePanel projectId={p.id} people={d.contacts} />
+        </div>
+      </div>
+
       <section className="panel">
         <h4>לפי סוג עבודה</h4>
         {d.by_kind.length ? <div className="scroll-x"><table className="list pj-table">
@@ -115,10 +141,11 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {d.sessions.length > 0 && <section className="panel">
         <h4>כל הסשנים</h4>
         <div className="scroll-x"><table className="list pj-table">
-          <thead><tr><th>תאריך</th><th>סוג</th><th>שעות</th><th>משך</th><th>מצב</th></tr></thead>
+          <thead><tr><th>תאריך</th><th>סוג</th><th>כותרת</th><th>שעות</th><th>משך</th><th>מצב</th></tr></thead>
           <tbody>{d.sessions.map(s => <tr key={s.id}>
             <td className="nowrap">{date(s.started_at)}</td>
             <td><span className="kind-dot" style={{ background: workKind(s.kind).color }} />{workKind(s.kind).label}{s.source === 'manual' ? ' · ידני' : ''}</td>
+            <td><SessionTitle value={s.title} onSave={async title => { try { await api.patch(`/time/${s.id}`, { title: title || null }); S.bump() } catch (e) { S.fail(e) } }} /></td>
             <td className="nowrap num">{time(s.started_at)}–{s.ended_at ? time(s.ended_at) : 'עכשיו'}</td>
             <td className="num">{s.seconds != null ? hh(s.seconds) : 'רץ'}</td>
             <td>{!s.ended_at ? <span className="pill">רץ</span> : !hourly ? <span className="mute">במחיר הפרויקט</span> : s.charge_id ? <span className="pill ok">חויב</span> : <span className="pill gold">לא חויב</span>}</td>
@@ -140,13 +167,17 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       {/* הערות פנימיות: לא מודפסות, כי הסיכום נשלח ללקוח */}
       {d.notes.length > 0 && <section className="panel no-print">
         <h4>הערות מהסשנים</h4>
-        <div className="cp-rows">{d.notes.map(n => <div key={n.id} className="cp-row cp-note-row"><span className="nowrap mute">{date(n.created_at)}</span><span className="grow">{n.text}</span></div>)}</div>
+        <div className="cp-rows">{d.notes.map(n => <div key={n.id} className="cp-row cp-note-row"><span className="nowrap mute">{date(n.created_at)} <span className="num">{time(n.created_at)}</span></span><span className="grow">{n.text}{noteWhere(n) && <small className="note-at">{noteWhere(n)}</small>}</span></div>)}</div>
       </section>}
 
       {moreEl && <ActionMenu anchor={moreEl} items={more} onClose={() => setMoreEl(null)} />}
       {dialog === 'charge' && <ChargeForm clientId={c.id} projectId={p.id} onClose={() => setDialog(null)} />}
       {dialog === 'pay' && <PaymentForm clientId={c.id} projectId={p.id} onClose={() => setDialog(null)} />}
       {dialog === 'edit' && <ProjectForm clientId={c.id} project={p} onClose={() => setDialog(null)} />}
+      {dialog === 'appt' && <AppointmentForm clientId={c.id} projectId={p.id} onClose={() => setDialog(null)} />}
+      {book && <AppointmentForm clientId={c.id} projectId={p.id} trackId={book.id} title={book.title}
+        guests={book.artists.map(a => ({ id: a.id, name: a.name, email: a.email }))} onClose={() => setBook(null)} />}
+      {openAppt && <AppointmentForm appt={openAppt} onClose={() => setOpenAppt(null)} />}
     </div>
   )
 }

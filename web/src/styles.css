@@ -610,3 +610,75 @@ button.cp-row:hover { background: var(--panel2) }
 .pcard-foot { display: flex; gap: 6px; border-top: 1px solid var(--line); padding-top: 10px }
 .pcards-closed { margin-top: 4px }
 .pcards-closed > .pcards { margin-top: 8px }
+
+/* ---------- רצועות ואנשי קשר בפרויקט ---------- */
+.pj-work { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 14px; align-items: start }
+.pj-side { display: grid; gap: 14px }
+.tracks-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px }
+.tracks-head h4 { margin: 0 }
+.tracks-head h4 small { font-weight: 400 }
+.tracks-prog { display: grid; gap: 2px; min-width: 180px; font-size: 12px; text-align: end }
+.tracks-prog .progress { margin-top: 2px }
+.track-add { display: flex; gap: 8px; align-items: center; padding: 10px; border: 1px dashed var(--line2); border-radius: var(--r-md); margin-bottom: 10px }
+.track-add > .input { flex: 2; min-height: 40px }
+.track-add-artist { flex: 1; min-width: 200px }
+.track-list { list-style: none; margin: 0; padding: 0; display: grid }
+.track { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto 92px 118px 40px; gap: 10px; align-items: center; padding: 10px 4px; border-top: 1px solid var(--line) }
+.track:first-child { border-top: 0 }
+.track-n { color: var(--mute); text-align: center; font-size: 13px }
+.track-main { display: grid; gap: 6px; min-width: 0 }
+.track-title { background: none; border: 0; padding: 2px 0; color: var(--fg); font-size: 15px; font-weight: 500; text-align: start; cursor: text; overflow-wrap: anywhere }
+.track-title:hover { color: var(--gold-hi) }
+.track-artists { display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.track-status { border: 0; cursor: pointer; min-height: 28px }
+.track-hours { font-size: 12px; line-height: 1.4 }
+.track-appt { display: flex; justify-content: flex-end }
+.track.status-done .track-title { color: var(--mute) }
+.chip.small { padding: 3px 10px; min-height: 28px; font-size: 13px }
+.ava-i { width: 24px; height: 24px; border-radius: 50%; background: color-mix(in srgb, var(--gold) 22%, var(--panel2)); color: var(--gold-hi); display: inline-grid; place-items: center; font-size: 11px; font-weight: 600; flex: none }
+.combo-lead-i .ava-i, .combo-lead .ava-i { width: 26px; height: 26px }
+.achip { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: var(--r-pill); background: var(--bg); max-width: 100% }
+.achip-main { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--fg); padding: 3px 10px 3px 4px; font-size: 13px; cursor: pointer; min-height: 30px; min-width: 0 }
+.achip-main.static { cursor: default; padding-inline-start: 10px }
+.achip-main:hover:not(.static) { color: var(--gold-hi) }
+.achip-warn { font-size: 11px; color: var(--amber) }
+.achip-x { background: none; border: 0; color: var(--mute); width: 28px; height: 28px; border-radius: 50%; cursor: pointer; font-size: 16px; line-height: 1 }
+.achip-x:hover { color: var(--danger); background: var(--panel2) }
+.people-list { list-style: none; margin: 0; padding: 0; display: grid }
+.people-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line) }
+.people-list li:first-child { border-top: 0 }
+.people-name { display: flex; align-items: center; gap: 10px; background: none; border: 0; color: var(--fg); text-align: start; cursor: pointer; padding: 0; min-width: 0 }
+.people-name > span:last-child { display: grid; min-width: 0 }
+.people-name small { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.people-name:hover b { color: var(--gold-hi) }
+.people-acts { display: flex; gap: 4px; align-items: center; flex: none }
+.invite-box .achip { margin: 0 }
+
+/* הערה מסשן: באיזה סשן ובאיזו דקה נכתבה */
+.note-at { display: block; margin-top: 2px; font-size: 12px; color: var(--mute); font-variant-numeric: tabular-nums; }
+
+/* כותרת סשן שאפשר לערוך בלחיצה */
+.stitle { display: inline-block; max-width: 100%; margin-inline-start: 8px; padding: 2px 6px; border: 1px dashed transparent; border-radius: 6px; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: text; overflow-wrap: anywhere; }
+.stitle:hover, .stitle:focus-visible { border-color: var(--line2); }
+.stitle.empty { color: var(--mute); font-weight: 400; font-size: .92em; }
+.stitle.empty:hover { color: var(--gold); }
+.stitle-in { margin-inline-start: 8px; min-width: 200px; max-width: 100%; padding: 3px 8px; border: 1px solid var(--gold); border-radius: 6px; background: var(--panel2); color: inherit; font: inherit; }
+td > .stitle, td > .stitle-in { margin-inline-start: 0; }
+.recinfo .desk-title { display: block; margin: 2px 0 2px; font-size: 14px; }
+.recinfo .stitle.desk-title { padding-inline: 0; }
+
+/* צבעי הדמות בטופס לקוח */
+.ac-box { display: flex; gap: 14px; align-items: center; padding: 10px; border: 1px solid var(--line2); border-radius: 14px; background: var(--panel2); }
+.ac-prev { width: 112px; height: 112px; flex: none; border-radius: 14px; overflow: hidden; display: grid; place-items: end center; }
+.ac-prev img { display: block; }
+.ac-rows { display: grid; gap: 10px; min-width: 0; }
+.ac-row { display: grid; gap: 6px; }
+.ac-label { font-size: 13px; color: var(--mute); }
+.ac-sw { display: flex; flex-wrap: wrap; gap: 6px; }
+.ac-dot { position: relative; width: 26px; height: 26px; padding: 0; border-radius: 50%; border: 2px solid var(--line2); cursor: pointer; transition: transform .15s ease-out; }
+.ac-dot:hover { transform: scale(1.1); }
+.ac-dot.on { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.ac-dot:focus-visible, .ac-custom:focus-within { outline: 2px solid var(--gold); outline-offset: 2px; }
+.ac-custom { display: grid; place-items: center; background: conic-gradient(from 0deg, #e5484d, #ffc53d, #46a758, #0090ff, #8e4ec6, #e5484d); color: #fff; font-weight: 700; overflow: hidden; }
+.ac-custom span { text-shadow: 0 0 3px #000; }
+.ac-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
