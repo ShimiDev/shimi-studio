@@ -21,6 +21,9 @@ export interface Client {
   archived_at: string | null
   logo_at: string | null   // מתי הועלה הלוגו. ריק = אין לוגו
   type_id: string | null   // סוג הלקוח מתוך client_types
+  sumit_customer_id?: number | null   // מספר הלקוח בסאמיט
+  /** רק בתשובה לשמירה: למה סאמיט לא עודכן */
+  sumit_error?: string | null
 }
 
 /** סוג לקוח: אמן, מקהלה, קריינות, פודקאסט, או סוג שנוסף */
