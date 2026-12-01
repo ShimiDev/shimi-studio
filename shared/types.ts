@@ -260,6 +260,8 @@ export interface Payment {
 }
 
 export interface Expense {
+  /** הוצאה שיובאה מסאמיט */
+  sumit_id?: number | null
   id: string
   category: ExpenseCategory
   vendor: string | null

@@ -1,6 +1,7 @@
 // כסף: חיובים (מה הלקוח חייב), תשלומים (מה נכנס), הוצאות.
 // יתרה פתוחה = חיובים פחות תשלומים.
 import { Hono } from 'hono'
+import { sumitPdf } from '../lib/sumit'
 import type { AppEnv } from '../env'
 import { all, first, run, uid, must, fail, nowIso } from '../lib/db'
 import { body, str, int, num, oneOf, iso } from '../lib/validate'
@@ -207,7 +208,7 @@ expenses.get('/', async c => {
   else if (q.client_id) { where.push('e.project_id IN (SELECT id FROM projects WHERE client_id = ?)'); vals.push(q.client_id) }
   return c.json(await all<Expense>(c.env.DB,
     `SELECT e.*, p.title AS project_title, cl.name AS client_name, p.client_id,
-       EXISTS(SELECT 1 FROM expense_files f WHERE f.expense_id = e.id) AS has_file
+       (e.sumit_id IS NOT NULL OR EXISTS(SELECT 1 FROM expense_files f WHERE f.expense_id = e.id)) AS has_file
      FROM expenses e LEFT JOIN projects p ON p.id = e.project_id LEFT JOIN clients cl ON cl.id = p.client_id
      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY e.spent_at DESC LIMIT 1000`, ...vals))
 })
@@ -272,6 +273,13 @@ expenses.put('/:id/file', async c => {
 })
 
 expenses.get('/:id/file', async c => {
+  const e = must(await first<{ sumit_id: number | null }>(c.env.DB, `SELECT sumit_id FROM expenses WHERE id = ?`, c.req.param('id')), 'ההוצאה לא נמצאה')
+  const own = await first(c.env.DB, `SELECT 1 AS x FROM expense_files WHERE expense_id = ?`, c.req.param('id'))
+  // הוצאה מסאמיט בלי קובץ שהועלה כאן: המסמך עצמו מסאמיט
+  if (!own && e.sumit_id) {
+    const res = await sumitPdf(c.env, e.sumit_id)
+    return new Response(res.body, { headers: { 'Content-Type': 'application/pdf', 'Cache-Control': 'private, max-age=300' } })
+  }
   const row = must(await first<{ mime: string; data: ArrayBuffer | number[]; file_name: string | null }>(c.env.DB,
     `SELECT f.mime, f.data, e.file_name FROM expense_files f JOIN expenses e ON e.id = f.expense_id WHERE f.expense_id = ?`, c.req.param('id')), 'אין קובץ להוצאה הזו')
   const bytes = row.data instanceof ArrayBuffer ? new Uint8Array(row.data) : new Uint8Array(row.data)

@@ -54,6 +54,30 @@ export async function syncDocsPage(env: Env, opts: { from?: string | null; to?: 
   return { count: docs.length, next: data.HasNextPage ? opts.start + opts.size : null }
 }
 
+/** סוגי הוצאה בסאמיט: חשבונית מס קבלה, חשבונית, קבלה של ספק. זיכויי ספקים לא נכנסים (הוצאה תמיד חיובית) */
+export const EXPENSE_TYPES = [15, 16, 17]
+
+/** מסנכרן עמוד אחד של הוצאות מסאמיט לטבלת ההוצאות. קטגוריה, הערות ופרויקט שנערכו אצלנו נשמרים */
+export async function syncExpensesPage(env: Env, opts: { from?: string | null; start: number; size: number }) {
+  const data = await sumit<{ Documents: ListDoc[] | null; HasNextPage: boolean }>(env, '/accounting/documents/list/', {
+    DocumentTypes: EXPENSE_TYPES, DateFrom: opts.from ?? null, DateTo: null, IncludeDrafts: false,
+    Paging: { StartIndex: opts.start, PageSize: opts.size },
+  })
+  const docs = (data.Documents ?? []).filter(d => d.DocumentID && Math.abs(agorot(d.CompanyValue ?? d.DocumentValue)) > 0)
+  if (docs.length) {
+    await env.DB.batch(docs.map(d => env.DB.prepare(
+      `INSERT INTO expenses (id, category, vendor, amount, spent_at, notes, sumit_id)
+       VALUES (?1, 'other', ?2, ?3, ?4, ?5, ?6)
+       ON CONFLICT(sumit_id) WHERE sumit_id IS NOT NULL DO UPDATE SET vendor = excluded.vendor, amount = excluded.amount,
+         spent_at = excluded.spent_at, notes = COALESCE(expenses.notes, excluded.notes)`,
+    ).bind(uid(), d.CustomerName ?? null, Math.abs(agorot(d.CompanyValue ?? d.DocumentValue)),
+      // תאריך המסמך, בצהריים שעון ישראל, כדי שייפול ביום הנכון בכל סינון
+      `${ymd(d.Date) ?? israelDate()}T10:00:00.000Z`,
+      [d.DocumentNumber ? `מסמך ${d.DocumentNumber}` : null, d.Description].filter(Boolean).join(' · ') || null, d.DocumentID)))
+  }
+  return { count: docs.length, next: data.HasNextPage ? opts.start + opts.size : null }
+}
+
 /** סנכרון אוטומטי (כל רבע שעה): מסמכים מ-45 הימים האחרונים, כדי לתפוס גם דרישות שנסגרו */
 export async function syncRecent(env: Env) {
   if (!env.SUMIT_API_KEY || !env.SUMIT_COMPANY_ID) return { skipped: true }
@@ -64,6 +88,12 @@ export async function syncRecent(env: Env) {
     total += r.count
     if (r.next == null) break
     start = r.next
+  }
+  for (let i = 0, s = 0; i < 3; i++) {
+    const r = await syncExpensesPage(env, { from, start: s, size: 100 })
+    total += r.count
+    if (r.next == null) break
+    s = r.next
   }
   await env.DB.prepare(`INSERT INTO settings (key, value) VALUES ('sumit_last_sync', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
     .bind(JSON.stringify(nowIso())).run()
