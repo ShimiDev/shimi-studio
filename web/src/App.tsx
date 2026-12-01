@@ -8,6 +8,7 @@ import { CalendarPage } from './pages/Calendar'
 import { MoneyPage } from './pages/Money'
 import { SettingsPage } from './pages/Settings'
 import { MiniPlayer } from './components/MiniPlayer'
+import { ThemeToggle } from './components/ThemeToggle'
 import { dayLong, time } from './format'
 import { workKind } from '../../shared/types'
 
@@ -46,6 +47,7 @@ export function App() {
         </nav>
         <span className="spacer" />
         <Now />
+        <ThemeToggle />
       </header>
       <main>
         {route.page === 'clients' && <ClientsPage />}
