@@ -836,3 +836,18 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .cp-open-rows li .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .cp-sum .cp-open-rows .btn { margin-top: 0 }
 .pill.open-h { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber) }
+
+/* הערות שנכתבו בסשן: מתחת לשורת הסשן, מוזחות פנימה */
+.sn { list-style: none; margin: 0 0 6px; padding: 4px 10px 6px; margin-inline-start: 22px; border-inline-start: 2px solid color-mix(in srgb, var(--gold) 40%, transparent); display: grid; gap: 2px; border-bottom: 1px solid var(--line) }
+.sn li { display: flex; gap: 10px; align-items: center; min-height: 30px; font-size: 13.5px }
+.sn .grow { flex: 1; min-width: 0; white-space: normal }
+.sn .sn-at { flex: none; min-width: 48px; color: var(--mute); font-size: 12px }
+.sn li.done .grow span { text-decoration: line-through; color: var(--mute) }
+.sn-task { display: flex; gap: 8px; align-items: center; cursor: pointer }
+.sn-task input { width: 16px; height: 16px; accent-color: var(--gold); flex: none }
+.cp-row.has-notes { border-bottom: 0 }
+.pj-table tr.sn-row td { padding-top: 0; border-top: 0 }
+.pj-table tr.sn-row .sn { margin-inline-start: 0; border-bottom: 0 }
+.cp-hint { margin-top: 10px; font-size: 13px }
+.cp-hint .linkish { color: var(--gold-hi); text-decoration: underline; text-underline-offset: 3px }
+.list tr.has-notes td { border-bottom: 0 }
