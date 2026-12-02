@@ -10,10 +10,11 @@ import { createLiveRoom, type LiveRoom } from '../three/liveRoom'
 import { hasWebGL } from '../three/character'
 import { avatar, useLogoVersion } from '../three/overlay'
 import { LogoBadge } from '../components/LogoBadge'
-import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken, avaBg, noteWhere } from '../format'
+import { money, hours, clock as fmtClock, time, when, date, dayLong, spoken, avaBg } from '../format'
 import { entrySeconds } from '../../../shared/time'
 import { Combo } from '../components/Combo'
 import { QuickNote } from '../components/QuickNote'
+import { SessionNotes, bySession } from '../components/SessionNotes'
 import { SessionTitle } from '../components/SessionTitle'
 import { PaymentForm, ChargeForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm, clientItems } from '../components/Forms'
 import {
@@ -121,6 +122,10 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   // הערה מהסשן: נשמרת על הלקוח שבחדר, ועל השעון אם הוא רץ עליו (או על סשן פרטי)
   const noteEntry = clock && (clock.client_id === (clientId ?? null) || (!clientId && isSolo)) ? clock.id : null
   const canNote = !!clientId || !!noteEntry
+  // הערות של סשנים פרטיים מוצגות מתחת לסשן שבו נכתבו
+  const privNotesOf = bySession(privNotes.data ?? [])
+  const orphanNotes = (privNotes.data ?? []).filter(n => !n.time_entry_id)
+  const delPrivNote = async (n: Note) => { if (!confirm('למחוק את ההערה?')) return; try { await api.del(`/notes/${n.id}`); privNotes.reload() } catch (e) { S.fail(e) } }
 
   // מה כתוב על השולחן
   let deskTitle = name ?? 'אין לקוח באולפן'
@@ -156,14 +161,16 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
               </div>
               {!!privSessions.data?.length && <>
                 <h4 style={{ marginTop: 14 }}>סשנים פרטיים אחרונים</h4>
-                {privSessions.data.slice(0, 5).map(t => <div key={t.id} className="rem" style={{ gridTemplateColumns: '1fr auto' }}>
+                {privSessions.data.slice(0, 5).map(t => <div key={t.id}><div className="rem" style={{ gridTemplateColumns: '1fr auto' }}>
                   <span>{workKind(t.kind).label}{t.title ? ` · ${t.title}` : ""} · {spoken(entrySeconds(t))}<small>{date(t.started_at)} {time(t.started_at)}</small></span>
-                  <button className="btn small ghost" type="button" onClick={async () => { if (!confirm('למחוק את הסשן הפרטי?')) return; try { await api.del(`/time/${t.id}`); privSessions.reload(); S.bump() } catch (e) { S.fail(e) } }}>מחיקה</button></div>)}
+                  <button className="btn small ghost" type="button" onClick={async () => { if (!confirm('למחוק את הסשן הפרטי?')) return; try { await api.del(`/time/${t.id}`); privSessions.reload(); S.bump() } catch (e) { S.fail(e) } }}>מחיקה</button></div>
+                  <SessionNotes notes={privNotesOf.get(t.id) ?? []} onDelete={delPrivNote} /></div>)}
               </>}
-              {!!privNotes.data?.length && <>
-                <h4 style={{ marginTop: 14 }}>הערות מסשנים פרטיים</h4>
-                {privNotes.data.slice(0, 5).map(n => <div key={n.id} className="rem" style={{ gridTemplateColumns: "1fr auto" }}><span>{n.text}<small>{date(n.created_at)}{noteWhere(n) ? ` · ${noteWhere(n)}` : ''}</small></span>
-                  <button className="btn small ghost" type="button" onClick={async () => { if (!confirm('למחוק את ההערה?')) return; try { await api.del(`/notes/${n.id}`); privNotes.reload() } catch (e) { S.fail(e) } }}>מחיקה</button></div>)}
+              {/* הערה שהסשן שלה נמחק: אין לה סשן להצטרף אליו, אז היא נשארת כאן */}
+              {orphanNotes.length > 0 && <>
+                <h4 style={{ marginTop: 14 }}>הערות מסשנים פרטיים שנמחקו</h4>
+                {orphanNotes.slice(0, 5).map(n => <div key={n.id} className="rem" style={{ gridTemplateColumns: "1fr auto" }}><span>{n.text}<small>{date(n.created_at)}</small></span>
+                  <button className="btn small ghost" type="button" onClick={() => delPrivNote(n)}>מחיקה</button></div>)}
               </>}
             </div>
           )}

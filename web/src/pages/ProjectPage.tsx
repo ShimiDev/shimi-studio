@@ -1,9 +1,10 @@
 // סיכום פרויקט: כל הסשנים, שעות לפי סוג עבודה, שווי לפי התמחור, מה חויב ומה שולם.
 // מוכן לחיוב, ואפשר להדפיס או לשמור כ-PDF ולשלוח ללקוח.
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { api } from '../api'
 import { useStore, useData } from '../store'
-import { money, hours, time, date, when, noteWhere } from '../format'
+import { money, hours, time, date, when } from '../format'
+import { SessionNotes, bySession } from '../components/SessionNotes'
 import { ActionMenu } from '../components/WorkMenu'
 import { ChargeForm, PaymentForm, ProjectForm, AppointmentForm } from '../components/Forms'
 import { TracksPanel, PeoplePanel } from '../components/Tracks'
@@ -47,6 +48,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   if (!d) return <div className="empty">טוען…</div>
   const { project: p, client: c, totals: t } = d
   const hourly = d.mode === 'hourly'
+  const sessionIds = new Set(d.sessions.map(x => x.id))
+  const notesOf = bySession(d.notes.filter(n => n.time_entry_id && sessionIds.has(n.time_entry_id)))
+  const generalNotes = d.notes.filter(n => !n.time_entry_id || !sessionIds.has(n.time_entry_id))
   const priceLine = hourly ? `${money(d.rate)} לשעה` : d.mode === 'per_song' ? (d.rate ? `${money(d.rate)} לשיר` : 'לא נקבע מחיר לשיר') : `${money(d.rate)} מחיר כולל`
   const quote = p.quote_amount ? { now: t.charged, of: p.quote_amount, label: `${money(t.charged)} מתוך ${money(p.quote_amount)}` }
     : p.quoted_hours ? { now: t.seconds / 3600, of: p.quoted_hours, label: `${hh(t.seconds)} מתוך ${p.quoted_hours} ש׳` } : null
@@ -151,7 +155,7 @@ export function ProjectPage({ projectId }: { projectId: string }) {
         <h4>כל הסשנים</h4>
         <div className="scroll-x"><table className="list pj-table">
           <thead><tr><th>תאריך</th><th>סוג</th><th>כותרת</th><th>פריט</th><th>שעות</th><th>משך</th><th>מצב</th><th className="no-print" /></tr></thead>
-          <tbody>{d.sessions.map(s => <tr key={s.id}>
+          <tbody>{d.sessions.map(s => <Fragment key={s.id}><tr className={notesOf.has(s.id) ? 'has-notes' : ''}>
             <td className="nowrap">{date(s.started_at)}</td>
             <td><span className="kind-dot" style={{ background: workKind(s.kind).color }} />{workKind(s.kind).label}{s.source === 'manual' ? ' · ידני' : ''}</td>
             <td><SessionTitle value={s.title} onSave={async title => { try { await api.patch(`/time/${s.id}`, { title: title || null }); S.bump() } catch (e) { S.fail(e) } }} /></td>
@@ -164,7 +168,9 @@ export function ProjectPage({ projectId }: { projectId: string }) {
             <td>{!s.ended_at ? <span className="pill">רץ</span> : !hourly ? <span className="mute">במחיר הפרויקט</span> : s.charge_id ? <span className="pill ok">חויב</span> : <span className="pill gold">לא חויב</span>}</td>
             <td className="no-print">{s.ended_at && !s.charge_id && <button className="btn small ghost" type="button" aria-label="מחיקת הסשן"
               onClick={() => del(`/time/${s.id}`, 'למחוק את הסשן? ההערות שנרשמו בו יישארו.')}>מחיקה</button>}</td>
-          </tr>)}</tbody>
+          </tr>
+          {notesOf.has(s.id) && <tr className="sn-row no-print"><td colSpan={8}><SessionNotes notes={notesOf.get(s.id)!} /></td></tr>}
+          </Fragment>)}</tbody>
         </table></div>
       </section>}
 
@@ -182,9 +188,10 @@ export function ProjectPage({ projectId }: { projectId: string }) {
       </section>}
 
       {/* הערות פנימיות: לא מודפסות, כי הסיכום נשלח ללקוח */}
-      {d.notes.length > 0 && <section className="panel no-print">
-        <h4>הערות מהסשנים</h4>
-        <div className="cp-rows">{d.notes.map(n => <div key={n.id} className="cp-row cp-note-row"><span className="nowrap mute">{date(n.created_at)} <span className="num">{time(n.created_at)}</span></span><span className="grow">{n.text}{noteWhere(n) && <small className="note-at">{noteWhere(n)}</small>}</span></div>)}</div>
+      {/* הערות מסשנים מופיעות מתחת לסשן בטבלה. כאן רק הערות כלליות על הלקוח מאז שהפרויקט נפתח */}
+      {generalNotes.length > 0 && <section className="panel no-print">
+        <h4>הערות על הלקוח</h4>
+        <div className="cp-rows">{generalNotes.map(n => <div key={n.id} className="cp-row cp-note-row"><span className="nowrap mute">{date(n.created_at)} <span className="num">{time(n.created_at)}</span></span><span className="grow">{n.text}</span></div>)}</div>
       </section>}
 
       {moreEl && <ActionMenu anchor={moreEl} items={more} onClose={() => setMoreEl(null)} />}
