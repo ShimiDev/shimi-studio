@@ -146,6 +146,8 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
         <section className="bill-sec">
           <div className="bill-sec-h"><h3>שעות שעוד לא חויבו</h3>
             <span className="mute">פנימי: הלקוח רואה רק את השעות לחיוב</span></div>
+          {b.mode !== 'hourly' && hoursRows.length > 0 && <p className="mute" style={{ margin: '0 0 8px' }}>
+            הפרויקט מתומחר {b.mode === 'per_song' ? 'לפי שיר' : 'במחיר כולל'}: שעות שלא מסמנים כאן ייחשבו כלולות במחיר ויסומנו "חויב" עם החיוב.</p>}
           {hoursRows.length ? <>
             <div className="bill-round">
               <span>עיגול</span>

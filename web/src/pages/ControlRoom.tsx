@@ -49,7 +49,10 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   // לאיזה פרויקט ייכנס הסשן. בוחרים רק כשיש ללקוח יותר מפרויקט פעיל אחד
   const activeProjects = detail.data && detail.data.client.id === clientId ? detail.data.projects.filter(p => p.status === 'active') : []
   const [pickedProject, setPickedProject] = useState<string>('')
-  const projectId = activeProjects.some(p => p.id === pickedProject) ? pickedProject : activeProjects[0]?.id ?? ''
+  // ברירת המחדל: הפרויקט והפריט של התור של עכשיו, אחרת הפרויקט שעבדו עליו אחרון (אותו כלל כמו בשרת)
+  const sug = useData<{ project_id: string | null; track_id: string | null }>(!privacy && clientId ? `/clock/suggest?client_id=${clientId}` : null)
+  const sugProject = activeProjects.some(p => p.id === sug.data?.project_id) ? sug.data!.project_id! : ''
+  const projectId = activeProjects.some(p => p.id === pickedProject) ? pickedProject : sugProject || activeProjects[0]?.id || ''
   const c = detail.data?.client.id === clientId ? detail.data?.client : undefined
   // פריט בפרויקט (שיר, פרק): בוחרים לפני ההקלטה או תוך כדי, וכך השעות נרשמות גם לפי פריט
   const live = !!clock && clock.client_id === (clientId ?? null) && !!clientId
@@ -57,8 +60,10 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   const items = useData<Track[]>(clientId && itemsProject ? `/tracks?project_id=${itemsProject}` : null)
   const itemList = items.data ?? []
   const [pendingTrack, setPendingTrack] = useState('')
-  const trackId = live ? clock!.track_id ?? '' : itemList.some(t => t.id === pendingTrack) ? pendingTrack : ''
-  const pickTrack = (id: string) => { if (live) S.setClockTrack(id || null); else setPendingTrack(id) }
+  const sugTrack = projectId === sugProject && itemList.some(t => t.id === sug.data?.track_id) ? sug.data!.track_id! : ''
+  const trackId = live ? clock!.track_id ?? '' : itemList.some(t => t.id === pendingTrack) ? pendingTrack : pendingTrack === '-' ? '' : sugTrack
+  // '-' = בחרו במפורש "בלי פריט", כדי שהפריט של התור לא יחזור
+  const pickTrack = (id: string) => { if (live) S.setClockTrack(id || null); else setPendingTrack(id || '-') }
   const [dialog, setDialog] = useState<Dialog>(null)
   const [noteEl, setNoteEl] = useState<HTMLElement | null>(null)
 
@@ -164,7 +169,11 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
                 <h4 style={{ marginTop: 14 }}>סשנים פרטיים אחרונים</h4>
                 {privSessions.data.slice(0, 5).map(t => <div key={t.id}><div className="rem" style={{ gridTemplateColumns: '1fr auto' }}>
                   <span>{workKind(t.kind).label}{t.title ? ` · ${t.title}` : ""} · {spoken(entrySeconds(t))}<small>{date(t.started_at)} {time(t.started_at)}</small></span>
-                  <button className="btn small ghost" type="button" onClick={async () => { if (!confirm('למחוק את הסשן הפרטי?')) return; try { await api.del(`/time/${t.id}`); privSessions.reload(); S.bump() } catch (e) { S.fail(e) } }}>מחיקה</button></div>
+                  <span className="nowrap"><select className="cp-proj-pick" aria-label="לשייך את הסשן ללקוח" value="" onChange={async e => {
+                    const cid = e.target.value; if (!cid) return
+                    try { await api.post(`/time/${t.id}/client`, { client_id: cid }); privSessions.reload(); S.bump(); S.toast(`הסשן שויך ל${allClients.data?.find(x => x.id === cid)?.name ?? 'לקוח'}. הוא מופיע עכשיו בשעות שלא חויבו שלו`) } catch (er) { S.fail(er) }
+                  }}><option value="">לשייך ללקוח…</option>{(allClients.data ?? []).filter(x => !x.archived_at).map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+                  <button className="btn small ghost" type="button" onClick={async () => { if (!confirm('למחוק את הסשן הפרטי?')) return; try { await api.del(`/time/${t.id}`); privSessions.reload(); S.bump() } catch (e) { S.fail(e) } }}>מחיקה</button></span></div>
                   <SessionNotes notes={privNotesOf.get(t.id) ?? []} onDelete={delPrivNote} /></div>)}
               </>}
               {/* הערה שהסשן שלה נמחק: אין לה סשן להצטרף אליו, אז היא נשארת כאן */}

@@ -135,6 +135,7 @@ projectBilling.post('/:id/bill', async c => {
       quantity = Math.round((billed / 3600) * 100) / 100
       // הסכום מחושב כאן מחדש: שעות לחיוב (שתי ספרות) × תעריף. לא סומכים על מה שהדפדפן שלח
       if (unit_price != null && amount !== Math.round(quantity * unit_price)) fail(400, 'הסכום של שורת השעות לא תואם לשעות ולתעריף. סגרו ופתחו את החלון שוב')
+      if (!amount) fail(400, 'שורת שעות של 0 ש"ח: בדקו את התעריף לשעה, או הורידו את הסימון מהשורה')
       for (const e of eids) stmts.push(c.env.DB.prepare(`UPDATE time_entries SET charge_id = ? WHERE id = ? AND charge_id IS NULL`).bind(id, e))
       lines.push({ type: 'hours', kinds: [...new Set(eids.map(e => openEntries.get(e)!))], entry_ids: eids, real_seconds: real, billed_seconds: billed, rate: unit_price ?? 0, description, amount })
     } else if (l.type === 'product') {
@@ -155,6 +156,14 @@ projectBilling.post('/:id/bill', async c => {
   }
   const close = b.close === true
   if (!stmts.length && !close) fail(400, 'לא נבחר מה לחייב')
+  // פרויקט לפי שיר או במחיר כולל: השעות שלא חויבו בשורות שעות כלולות במחיר. הן מתחברות לחיוב הראשון
+  // של הפעם הזו (או לחיוב האחרון בפרויקט, כשרק סוגרים), כדי שלא יופיעו לנצח כ"לא חויב".
+  // מחיקת החיוב הזה מחזירה אותן להיות פתוחות
+  if (billing.mode !== 'hourly') {
+    const left = [...openEntries.keys()].filter(e => !usedEntries.has(e))
+    const cover = ids[0] ?? (close ? (await first<{ id: string }>(c.env.DB, `SELECT id FROM charges WHERE project_id = ? ORDER BY charged_at DESC LIMIT 1`, projectId))?.id : null)
+    if (cover && left.length) for (const e of left) stmts.push(c.env.DB.prepare(`UPDATE time_entries SET charge_id = ? WHERE id = ? AND charge_id IS NULL`).bind(cover, e))
+  }
   if (close) {
     stmts.push(c.env.DB.prepare(`UPDATE projects SET stage = 'closed', status = 'done', closed_at = COALESCE(closed_at, ?) WHERE id = ?`).bind(nowIso(), projectId))
   }

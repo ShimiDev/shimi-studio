@@ -81,11 +81,12 @@ function ProjectSelect({ clientId, value, onChange, any }: { clientId: string; v
 
 /** ברירת מחדל לשדה הפרויקט: הפרויקט הפעיל החדש ביותר של הלקוח.
  *  ממלא רק אם השדה עוד ריק, כך שבחירה של המשתמש (גם "בלי פרויקט") נשמרת */
-function useDefaultProject(clientId: string, onFound: (id: string) => void) {
-  const det = useData<{ projects: Project[] }>(clientId ? `/clients/${clientId}` : null)
-  const first = det.data?.projects.find(p => p.status === 'active')?.id
-  useEffect(() => { if (first) onFound(first) }, [first, clientId]) // eslint-disable-line react-hooks/exhaustive-deps
-  return det.data != null || !clientId
+function useDefaultProject(clientId: string, onFound: (id: string) => void, purpose: 'session' | 'charge' = 'session') {
+  // אותה המלצה כמו בשרת ובאולפן: התור של עכשיו / הפרויקט שעבדו עליו אחרון, ולחיוב: הפרויקט עם הכי הרבה שעות פתוחות
+  const sug = useData<{ project_id: string | null }>(clientId ? `/clock/suggest?client_id=${clientId}&for=${purpose}` : null)
+  const id = sug.data?.project_id
+  useEffect(() => { if (id) onFound(id) }, [id, clientId]) // eslint-disable-line react-hooks/exhaustive-deps
+  return sug.data != null || !clientId
 }
 
 /** מקטין תמונה בדפדפן ל-256 פיקסלים לכל היותר ומחזיר data URL (WebP, או PNG בדפדפן שלא תומך) */
@@ -374,7 +375,7 @@ export function ChargeForm({ clientId, projectId, noProject, onClose }: { client
   const prods = useData<Product[]>('/products')
   // ברירת מחדל: הפרויקט הפעיל הראשון של הלקוח
   const [picked, setPicked] = useState(!!projectId || !!noProject)
-  const ready = useDefaultProject(clientId, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) })
+  const ready = useDefaultProject(clientId, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) }, 'charge')
   useEffect(() => {
     // מחכים לפרויקט ברירת המחדל, ומתעלמים מתשובה ישנה: אחרת הסכום של "בלי פרויקט"
     // יכול להגיע אחרון ולהישלח יחד עם השעות של הפרויקט
@@ -687,12 +688,24 @@ export function ManualTimeForm({ clientId, entry, onClose }: { clientId: string;
     if (minutes > 24 * 60) throw new ApiError('סשן אחד עד 24 שעות', 400)
     const pid = f.v.project_id || null
     const body = { project_id: pid, track_id: (pid && f.v.track_id) || null, kind: f.v.kind, started_at: fromLocalInput(`${f.v.day}T${f.v.at}`), minutes, notes: f.v.notes || null, title: f.v.title.trim() || null }
-    if (entry) await api.patch(`/time/${entry.id}`, body); else await api.post('/time', { ...body, client_id: clientId })
+    if (entry) {
+      // בעריכה שולחים רק מה שהשתנה: בסשן שכבר חויב אפשר לשנות כותרת ופריט בלי לגעת בזמנים
+      const ch: Record<string, unknown> = {}
+      if (body.project_id !== (entry.project_id ?? null)) ch.project_id = body.project_id
+      if (body.track_id !== (entry.track_id ?? null)) ch.track_id = body.track_id
+      if (body.kind !== entry.kind) ch.kind = body.kind
+      if (f.v.day !== d0 || f.v.at !== t0) ch.started_at = body.started_at
+      if (minutes !== mins0) ch.minutes = minutes
+      if (body.notes !== (entry.notes ?? null)) ch.notes = body.notes
+      if (body.title !== (entry.title ?? null)) ch.title = body.title
+      if (Object.keys(ch).length) await api.patch(`/time/${entry.id}`, ch)
+    } else await api.post('/time', { ...body, client_id: clientId })
     bump(); toast(entry ? 'הסשן עודכן' : `הסשן נוסף: ${workKind(f.v.kind as never).label}, ${h ? `${h} שע׳ ` : ''}${m ? `${m} דק׳` : ''}`.trim()); onClose()
   })
   return (
     <Modal title={entry ? 'עריכת סשן' : 'הוספת סשן שהיה'} onClose={onClose}>
       <FormShell onSubmit={save} busy={f.busy} error={f.error} onCancel={onClose}>
+        {entry?.charge_id && <p className="mute" style={{ margin: 0 }}>הסשן כבר חויב: אפשר לשנות כותרת ופריט. כדי לשנות זמנים, סוג או פרויקט, מוחקים קודם את החיוב.</p>}
         {!entry && <p className="mute" style={{ margin: 0 }}>לסשן שכבר היה ולא הפעלתם בו שעון. הוא נכנס לרשימת הסשנים של הלקוח כמו סשן שנרשם בשעון.</p>}
         <div className="field"><span>סוג</span>
           <div className="seg" role="group" aria-label="סוג הסשן">

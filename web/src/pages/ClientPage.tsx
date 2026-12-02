@@ -1,6 +1,6 @@
 // כרטיס לקוח: הפרטים והפעולות היומיומיות למעלה, וההיסטוריה (תורים, סשנים, חשבון) למטה.
 import { useMemo, useState } from 'react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { avatar, useLogoVersion } from '../three/overlay'
 import { LogoBadge } from '../components/LogoBadge'
@@ -62,7 +62,12 @@ export function ClientPage({ clientId }: { clientId: string }) {
 
   const del = async (path: string, msg: string) => {
     if (!confirm(msg)) return
-    try { await api.del(path); S.bump(); S.toast('נמחק') } catch (e) { S.fail(e) }
+    try { await api.del(path); S.bump(); S.toast('נמחק') } catch (e) {
+      // חיוב שהופק עליו מסמך: מסבירים מה יקרה ושואלים שוב
+      if (e instanceof ApiError && e.status === 409 && path.startsWith('/charges/') && confirm(`${e.message}\n\nלמחוק בכל זאת?`)) {
+        try { await api.del(`${path}?force=1`); S.bump(); S.toast('נמחק') } catch (e2) { S.fail(e2) }
+      } else S.fail(e)
+    }
   }
   // סשן שנכנס לפרויקט הלא נכון (למשל כשיש ללקוח שני פרויקטים פעילים) עובר מכאן
   const retitle = async (id: string, title: string) => {
