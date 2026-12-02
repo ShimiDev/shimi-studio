@@ -9,6 +9,7 @@ import { WorkMenu, ActionMenu } from '../components/WorkMenu'
 import { QuickNote } from '../components/QuickNote'
 import { PaymentForm, ChargeForm, ChargeEditForm, AppointmentForm, ManualTimeForm, ClientForm, ProjectForm, ReminderForm } from '../components/Forms'
 import { SessionTitle } from '../components/SessionTitle'
+import { SessionNotes, bySession } from '../components/SessionNotes'
 import { ClientFinance, DocumentForm } from '../components/Finance'
 import { DeleteClient } from '../components/DangerDelete'
 import { entrySeconds } from '../../../shared/time'
@@ -55,7 +56,8 @@ export function ClientPage({ clientId }: { clientId: string }) {
   const [project, setProject] = useState<Project | null>(null)
   const [menuEl, setMenuEl] = useState<HTMLElement | null>(null)
   const [moreEl, setMoreEl] = useState<HTMLElement | null>(null)
-  const [noteEl, setNoteEl] = useState<HTMLElement | null>(null)
+  // הערה חדשה: על הלקוח, או על סשן מסוים (entry)
+  const [note, setNote] = useState<{ el: HTMLElement; entry: string | null; title: string } | null>(null)
   const [editing, setEditing] = useState<{ charge?: Charge; payment?: Payment; entry?: TimeEntry } | null>(null)
 
   const del = async (path: string, msg: string) => {
@@ -109,7 +111,13 @@ export function ClientPage({ clientId }: { clientId: string }) {
   ]
   const openTasks = d.tasks.filter(t => !t.done_at)
   const doneTasks = d.tasks.filter(t => t.done_at)
-  const tabs: [Tab, string, number][] = [['notes', 'הערות ומשימות', d.notes.length + openTasks.length], ['appts', 'תורים', d.all_appointments.length], ['time', 'סשנים', d.time.length], ['ledger', 'חשבון', ledger.length], ['money', 'כרטסת', 0]]
+  // הערות שנכתבו בסשן מוצגות עם הסשן (לשונית סשנים). כאן נשארות רק ההערות הכלליות על הלקוח
+  const sessionIds = new Set(d.time.map(t => t.id))
+  const generalNotes = d.notes.filter(n => !n.time_entry_id || !sessionIds.has(n.time_entry_id))
+  const notesOf = bySession(d.notes.filter(n => n.time_entry_id && sessionIds.has(n.time_entry_id)))
+  const tasksOf = bySession(d.tasks)
+  const sessionNoteCount = d.notes.length - generalNotes.length
+  const tabs: [Tab, string, number][] = [['notes', 'הערות ומשימות', generalNotes.length + openTasks.length], ['appts', 'תורים', d.all_appointments.length], ['time', 'סשנים', d.time.length], ['ledger', 'חשבון', ledger.length], ['money', 'כרטסת', 0]]
 
   return (
     <div className="cp">
@@ -189,19 +197,20 @@ export function ClientPage({ clientId }: { clientId: string }) {
         </div>
 
         {tab === 'notes' && <div>
-          <button className="btn small" type="button" aria-haspopup="dialog" onClick={e => setNoteEl(noteEl ? null : e.currentTarget)}>+ הערה או משימה</button>
+          <button className="btn small" type="button" aria-haspopup="dialog" onClick={e => setNote(note ? null : { el: e.currentTarget, entry: working ? S.clock!.id : null, title: working ? `הערה מהסשן של ${c.name}` : `הערה על ${c.name}` })}>+ הערה או משימה</button>
           {openTasks.length > 0 && <><div className="cp-sub">משימות פתוחות</div>
             {openTasks.map(t => <label key={t.id} className="cp-task"><input type="checkbox" checked={false} onChange={() => toggleTask(t)} />
               <span className="grow">{t.text}</span>{t.due_at && <span className="mute nowrap">עד {when(t.due_at)}</span>}</label>)}</>}
-          {d.notes.length > 0 && <><div className="cp-sub">הערות</div>
-            <div className="cp-rows">{d.notes.map(n => <div key={n.id} className="cp-row cp-note-row">
+          {generalNotes.length > 0 && <><div className="cp-sub">הערות</div>
+            <div className="cp-rows">{generalNotes.map(n => <div key={n.id} className="cp-row cp-note-row">
               <span className="nowrap mute">{date(n.created_at)} <span className="num">{time(n.created_at)}</span></span>
               <span className="grow">{n.text}{noteWhere(n) && <small className="note-at">{noteWhere(n)}</small>}</span>
               <button className="btn small ghost" type="button" onClick={() => del(`/notes/${n.id}`, 'למחוק את ההערה?')}>מחיקה</button>
             </div>)}</div></>}
           {doneTasks.length > 0 && <details className="cp-done"><summary className="cp-sub">משימות שבוצעו ({doneTasks.length})</summary>
             {doneTasks.map(t => <label key={t.id} className="cp-task done"><input type="checkbox" checked onChange={() => toggleTask(t)} /><span className="grow">{t.text}</span></label>)}</details>}
-          {!d.notes.length && !d.tasks.length && <div className="empty">אין עדיין הערות או משימות. אפשר להוסיף גם מהאולפן, תוך כדי הקלטה.</div>}
+          {!generalNotes.length && !d.tasks.length && <div className="empty">{sessionNoteCount ? 'אין הערות כלליות או משימות.' : 'אין עדיין הערות או משימות. אפשר להוסיף גם מהאולפן, תוך כדי הקלטה.'}</div>}
+          {sessionNoteCount > 0 && <div className="cp-hint mute">{sessionNoteCount === 1 ? 'הערה אחת שנכתבה בסשן מופיעה' : `${sessionNoteCount} הערות שנכתבו בסשנים מופיעות`} עם הסשן עצמו. <button className="linkish" type="button" onClick={() => setTab('time')}>לסשנים</button></div>}
         </div>}
 
         {tab === 'appts' && (d.all_appointments.length ? <div className="cp-rows">
@@ -217,11 +226,13 @@ export function ClientPage({ clientId }: { clientId: string }) {
 
         {tab === 'time' && <button className="btn small" type="button" aria-haspopup="dialog" onClick={() => setDialog('time')}>+ הוספת סשן שהיה</button>}
         {tab === 'time' && (d.time.length ? <div className="cp-rows">
-          {d.time.map(t => <div key={t.id} className="cp-row">
+          {d.time.map(t => { const tn = notesOf.get(t.id) ?? [], tt = tasksOf.get(t.id) ?? []; return <div key={t.id}><div className={`cp-row ${tn.length || tt.length ? 'has-notes' : ''}`}>
             <span className="nowrap">{date(t.started_at)}</span>
             <span className="grow"><span className="kind-dot" style={{ background: workKind(t.kind).color }} />{workKind(t.kind).label}{t.is_client_present ? ' · REC' : ''}
               <SessionTitle value={t.title} onSave={title => retitle(t.id, title)} /></span>
             <span className="nowrap">{t.ended_at ? spoken(entrySeconds(t)) : 'רץ עכשיו'}</span>
+            <button className="btn small ghost" type="button" aria-haspopup="dialog" aria-label="הערה על הסשן" title="הערה על הסשן"
+              onClick={e => setNote(note ? null : { el: e.currentTarget, entry: t.id, title: `הערה לסשן מ-${date(t.started_at)}` })}>+ הערה</button>
             {d.projects.length > 0 && (t.charge_id
               ? <span className="mute nowrap">{d.projects.find(p => p.id === t.project_id)?.title ?? 'בלי פרויקט'}</span>
               : <select className="cp-proj-pick" aria-label="פרויקט של הסשן" value={t.project_id ?? ''} onChange={e => moveSession(t, e.target.value || null)}>
@@ -232,7 +243,8 @@ export function ClientPage({ clientId }: { clientId: string }) {
               ? <><button className="btn small ghost" type="button" onClick={() => setEditing({ entry: t })}>עריכה</button>
                 <button className="btn small ghost" type="button" aria-label="מחיקת הרישום" onClick={() => del(`/time/${t.id}`, 'למחוק את הרישום?')}>מחיקה</button></>
               : null}
-          </div>)}
+          </div>
+          <SessionNotes notes={tn} tasks={tt} onDelete={n => del(`/notes/${n.id}`, 'למחוק את ההערה?')} onToggle={toggleTask} /></div> })}
         </div> : <div className="empty">עוד לא נרשמו סשנים.</div>)}
 
         {tab === 'money' && <ClientFinance clientId={c.id} sumitId={c.sumit_customer_id ?? null} />}
@@ -248,7 +260,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
       </section>
 
       {menuEl && <WorkMenu anchor={menuEl} title={`שעון עבודה ל${c.name}`} onClose={() => setMenuEl(null)} onPick={k => S.startClock(k, c.id)} />}
-      {noteEl && <QuickNote anchor={noteEl} clientId={c.id} entryId={null} title={`הערה על ${c.name}`} onClose={() => setNoteEl(null)} />}
+      {note && <QuickNote anchor={note.el} clientId={c.id} entryId={note.entry} title={note.title} onClose={() => setNote(null)} />}
       {moreEl && <ActionMenu anchor={moreEl} items={more} onClose={() => setMoreEl(null)} />}
       {dialog === 'pay' && <PaymentForm clientId={c.id} onClose={() => setDialog(null)} />}
       {dialog === 'doc' && <DocumentForm clientId={c.id} onClose={() => setDialog(null)} />}
