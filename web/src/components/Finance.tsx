@@ -71,6 +71,8 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
   const projects = useProjects()
   const products = useData<Product[]>('/products')
   const locked = !!(requestId || paymentId)
+  // דרישה על חיוב שכבר נרשם: השורות והסכום נעולים, כדי שסאמיט והיתרה יראו אותו סכום
+  const linesLocked = !!chargeIds?.length
   const [type, setType] = useState<DocIssueType>(locked ? 'receipt' : type0)
   const [client, setClient] = useState(clientId ?? '')
   const [project, setProject] = useState(projectId ?? '')
@@ -84,7 +86,11 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
   // דרישת תשלום חופשית ללקוח עם שעות פתוחות: לחייב אותן בדרישה, או להשאיר פתוחות. חייבים לבחור
   const open = useOpenHours(client, type === 'payment_request' && !chargeIds?.length)
   const [hoursChoice, setHoursChoice] = useState<'' | 'include' | 'leave'>('')
-  useEffect(() => setHoursChoice(''), [client])
+  // קבלה: תשלומים שנרשמו ידנית ועוד אין עליהם קבלה. מסמנים אילו מהם הקבלה מכסה
+  const unrec = useData<Payment[]>(type === 'receipt' && !locked && client ? '/finance/unreceipted' : null)
+  const clientUnrec = (unrec.data ?? []).filter(p => p.client_id === client)
+  const [covers, setCovers] = useState<string[]>([])
+  useEffect(() => { setHoursChoice(''); setCovers([]) }, [client])
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -95,7 +101,7 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
   const billable = (open ?? []).filter(o => o.pv && o.pv.entry_ids.length && o.pv.rate > 0)
   const unpriced = (open ?? []).filter(o => !billable.includes(o))
   const hoursLines = hoursChoice === 'include' && type === 'payment_request' ? billable.map(o => ({
-    o, description: `${hours2(o.pv!.seconds).toLocaleString('he-IL')} שעות עבודה${o.title ? ` · ${o.title}` : ''}`, quantity: hours2(o.pv!.seconds), unit_price: o.pv!.rate,
+    o, description: `${hours2(o.pv!.billed_seconds).toLocaleString('he-IL')} שעות עבודה${o.title ? ` · ${o.title}` : ''}`, quantity: hours2(o.pv!.billed_seconds), unit_price: o.pv!.rate,
   })).filter(l => l.quantity > 0) : []
   const total = parsed.reduce((s, l) => s + Math.round(l.quantity * l.unit_price), 0) + hoursLines.reduce((s, l) => s + Math.round(l.quantity * l.unit_price), 0)
   const setRow = (k: number, patch: Partial<Row>) => setRows(rs => rs.map(r => (r.key === k ? { ...r, ...patch } : r)))
@@ -142,8 +148,8 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
       const d = await api.post<Doc>('/documents', {
         type, client_id: client, project_id: project || null, lines, date: docDate, due_date: type === 'payment_request' && due ? due : null,
         description: description.trim() || null, payment: type === 'receipt' ? { method } : undefined,
-        request_id: requestId, payment_id: paymentId, send_email: send, email: send ? email.trim() : null,
-        ...(type === 'payment_request' ? linked.length ? { charge_ids: linked, as_charge: false } : { as_charge: asCharge } : {}),
+        request_id: requestId, payment_id: paymentId, ...(type === 'receipt' && covers.length ? { payment_ids: covers } : {}), send_email: send, email: send ? email.trim() : null,
+        ...(type === 'payment_request' ? linked.length ? { charge_ids: linked, as_charge: false, ...(!chargeIds?.length && !asCharge ? { allow_mismatch: true } : {}) } : { as_charge: asCharge } : {}),
       })
       bump(); toast(`הופקה ${DOC_TYPES[d.sumit_type] ?? 'מסמך'} מס׳ ${d.number ?? ''}${send ? ' ונשלחה במייל' : ''}`)
       onDone?.(d); onClose()
@@ -156,7 +162,8 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
   return (
     <Modal title={requestId ? 'קבלה על דרישת תשלום' : paymentId ? 'קבלה על תשלום' : 'מסמך חדש בסאמיט'} onClose={onClose} wide>
       <FormShell onSubmit={submit} busy={busy} error={error} onCancel={onClose} submit={`הפקה בסאמיט · ${money(total)}`}>
-        {!locked && (
+        {linesLocked && <p className="mute doc-note">דרישת תשלום על החיוב שנרשם. הכמויות והמחירים נעולים, כדי שהסכום בסאמיט יהיה הסכום שביתרה. אפשר לשנות תיאור.</p>}
+        {!locked && !linesLocked && (
           <div className="seg" style={{ marginBottom: 12 }} role="radiogroup" aria-label="סוג מסמך">
             {(Object.keys(ISSUE_TYPES) as DocIssueType[]).map(k =>
               <button key={k} type="button" role="radio" aria-checked={type === k} aria-pressed={type === k} onClick={() => setType(k)}>{ISSUE_TYPES[k]}</button>)}
@@ -177,7 +184,7 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
           <div className="doc-open" role="group" aria-label="שעות שעוד לא חויבו">
             <b>ללקוח יש עבודה שעוד לא חויבה</b>
             <ul>{(open ?? []).map(o => <li key={o.project_id ?? 'none'}>{o.title ?? 'בלי פרויקט'} · <span className="num">{fmtHours(o.seconds)}</span>
-              {o.pv && billable.includes(o) ? <> · {money(Math.round(hours2(o.pv.seconds) * o.pv.rate))}</> : <span className="mute"> · {o.pv ? 'אין תעריף לשעה' : 'לפי שיר או מחיר כולל'}, מחייבים דרך הפרויקט</span>}</li>)}</ul>
+              {o.pv && billable.includes(o) ? <> · {money(o.pv.amount)}</> : <span className="mute"> · {o.pv ? 'אין תעריף לשעה' : 'לפי שיר או מחיר כולל'}, מחייבים דרך הפרויקט</span>}</li>)}</ul>
             {billable.length > 0 && <div className="seg" role="radiogroup" aria-label="מה לעשות עם השעות">
               <button type="button" role="radio" aria-checked={hoursChoice === 'include'} aria-pressed={hoursChoice === 'include'} onClick={() => setHoursChoice('include')}>לחייב אותן בדרישה הזו</button>
               <button type="button" role="radio" aria-checked={hoursChoice === 'leave'} aria-pressed={hoursChoice === 'leave'} onClick={() => setHoursChoice('leave')}>הדרישה על משהו אחר</button>
@@ -195,16 +202,16 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
             {rows.map((r, i) => (
               <tr key={r.key}>
                 <td><input value={r.description} maxLength={300} aria-label={`תיאור שורה ${i + 1}`} onChange={e => setRow(r.key, { description: e.target.value })} placeholder="למשל: הקלטה ועריכה, שיר אחד" /></td>
-                <td><input className="num" inputMode="decimal" value={r.quantity} aria-label={`כמות שורה ${i + 1}`} onChange={e => setRow(r.key, { quantity: e.target.value })} /></td>
-                <td><input className="num" inputMode="decimal" value={r.price} aria-label={`מחיר שורה ${i + 1}`} onChange={e => setRow(r.key, { price: e.target.value })} /></td>
+                <td><input className="num" inputMode="decimal" readOnly={linesLocked} value={r.quantity} aria-label={`כמות שורה ${i + 1}`} onChange={e => setRow(r.key, { quantity: e.target.value })} /></td>
+                <td><input className="num" inputMode="decimal" readOnly={linesLocked} value={r.price} aria-label={`מחיר שורה ${i + 1}`} onChange={e => setRow(r.key, { price: e.target.value })} /></td>
                 <td className="amt">{money(Math.round(parsed[i].quantity * parsed[i].unit_price))}</td>
-                <td>{rows.length > 1 && <button className="btn small ghost" type="button" aria-label="מחיקת שורה" onClick={() => setRows(rs => rs.filter(x => x.key !== r.key))}>✕</button>}</td>
+                <td>{rows.length > 1 && !linesLocked && <button className="btn small ghost" type="button" aria-label="מחיקת שורה" onClick={() => setRows(rs => rs.filter(x => x.key !== r.key))}>✕</button>}</td>
               </tr>
             ))}
           </tbody>
           <tfoot><tr><td colSpan={3}>
-            <button className="btn small" type="button" onClick={() => setRows(rs => [...rs, toRow({ description: '', quantity: 1, unit_price: 0 })])}>+ שורה</button>
-            {!!products.data?.length && (
+            {!linesLocked && <button className="btn small" type="button" onClick={() => setRows(rs => [...rs, toRow({ description: '', quantity: 1, unit_price: 0 })])}>+ שורה</button>}
+            {!linesLocked && !!products.data?.length && (
               <select className="doc-prod" value="" aria-label="הוספה מהמחירון" onChange={e => addProduct(e.target.value)}>
                 <option value="">+ מהמחירון…</option>
                 {products.data.map(p => <option key={p.id} value={p.id}>{p.name} · {money(p.price)}</option>)}
@@ -227,7 +234,18 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
           ? <p className="mute doc-note">הדרישה מתקשרת לחיוב שנרשם עכשיו. היתרה לגבייה לא משתנה.</p>
           : <label className="check"><input type="checkbox" checked={asCharge} onChange={e => setAsCharge(e.target.checked)} />
               לרשום גם כחיוב ביתרה לגבייה{!asCharge && <small className="mute"> (בלי: הדרישה לא תופיע ביתרה)</small>}</label>)}
-        {type === 'receipt' && !paymentId && <p className="mute doc-note">הקבלה נרשמת גם כתשלום ומורידה את היתרה לגבייה. אם כבר רשמתם את התשלום הזה ידנית, הוא יתחבר לקבלה ולא ייספר פעמיים.</p>}
+        {type === 'receipt' && !locked && clientUnrec.length > 0 && (
+          <div className="doc-open" role="group" aria-label="תשלומים שהקבלה מכסה">
+            <b>תשלומים שנרשמו ועוד אין עליהם קבלה</b>
+            {clientUnrec.map(p => <label key={p.id} className="check"><input type="checkbox" checked={covers.includes(p.id)}
+              onChange={e => setCovers(cs => e.target.checked ? [...cs, p.id] : cs.filter(x => x !== p.id))} />
+              {date(p.paid_at)} · {PAY_METHODS[p.method]} · <b className="num">{money(p.amount)}</b></label>)}
+            <small className="mute">{covers.length
+              ? `הקבלה תכסה את התשלומים שסומנו (${money(clientUnrec.filter(p => covers.includes(p.id)).reduce((t, p) => t + p.amount, 0))}), ולא יירשם תשלום נוסף.`
+              : 'אם הקבלה על תשלום שכבר נרשם, סמנו אותו כאן כדי שלא ייספר פעמיים.'}</small>
+          </div>
+        )}
+        {type === 'receipt' && !paymentId && !covers.length && <p className="mute doc-note">הקבלה נרשמת גם כתשלום ומורידה את היתרה לגבייה.</p>}
         {type === 'quote' && <p className="mute doc-note">הצעת מחיר לא משנה את היתרה לגבייה.</p>}
         <label className="check"><input type="checkbox" checked={send} onChange={e => setSend(e.target.checked)} />לשלוח ללקוח במייל מסאמיט</label>
         {send && <label className="field"><span>כתובת מייל</span><input type="email" dir="ltr" value={email} onChange={e => setEmail(e.target.value)} /></label>}

@@ -65,7 +65,7 @@ export function ProductsPanel({ projectId }: { projectId: string }) {
 
 // ---------------- תמחור וסגירה ----------------
 type HourRow = { kind: WorkKind; seconds: number; entry_ids: string[]; on: boolean; rate: string; billed: string | null; desc: string }
-type ExtraRow = { key: number; desc: string; qty: string; price: string }
+type ExtraRow = { key: number; desc: string; qty: string; price: string; songs?: string[] }
 let extraKey = 1
 
 export function BillDialog({ projectId, projectTitle, clientId, itemsDone, closeDefault, onClose }: {
@@ -73,8 +73,8 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
 }) {
   const S = useStore()
   const { data: b } = useData<ProjectBilling>(`/projects/${projectId}/billing`)
-  const [step, setStep] = useState<RoundStep>(30)
-  const [dir, setDir] = useState<RoundDir>('up')
+  const [step, setStep] = useState<RoundStep | null>(null)
+  const [dir, setDir] = useState<RoundDir | null>(null)
   const [oneLine, setOneLine] = useState(false)
   const [hoursRows, setHoursRows] = useState<HourRow[] | null>(null)
   const [prodOn, setProdOn] = useState<Record<string, boolean>>({})
@@ -91,13 +91,16 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
       desc: `${workKind(h.kind).label} · ${projectTitle}`,
     })))
     const ex: ExtraRow[] = []
-    const left = (b.project_price ?? 0) - b.charged
+    // העיגול של ההגדרות, כמו בכל שאר המסלולים. אפשר לשנות כאן לחיוב הזה
+    setStep(b.round_step); setDir(b.round_dir)
+    const left = (b.project_price ?? 0) - b.fixed_charged
     if (b.mode === 'fixed' && left > 0) ex.push({ key: extraKey++, desc: b.charged ? `${projectTitle} (יתרה)` : projectTitle, qty: '1', price: fromAgorot(left) })
-    if (b.mode === 'per_song') ex.push({ key: extraKey++, desc: `שירים · ${projectTitle}`, qty: String(itemsDone || 1), price: b.song_price ? fromAgorot(b.song_price) : '' })
+    // רק שירים שהסתיימו ועוד לא חויבו, כדי שחיוב שני לא יספור אותם שוב
+    if (b.mode === 'per_song') ex.push({ key: extraKey++, desc: `שירים · ${projectTitle}`, qty: String(b.songs_open.length || (itemsDone ? 0 : 1)), price: b.song_price ? fromAgorot(b.song_price) : '', songs: b.songs_open.map(t => t.id) })
     setExtras(ex)
     setProdOn(Object.fromEntries(b.products.map(p => [p.id, true])))
   }
-  if (!b || !hoursRows || !extras) return <Modal title="תמחור וסגירה" onClose={onClose} wide><div className="empty">טוען…</div></Modal>
+  if (!b || !hoursRows || !extras || step == null || dir == null) return <Modal title="תמחור וסגירה" onClose={onClose} wide><div className="empty">טוען…</div></Modal>
 
   const billedOf = (h: HourRow) => (h.billed != null ? Math.round((Number(h.billed.replace(',', '.')) || 0) * 3600) : roundSeconds(h.seconds, step, dir))
   const setH = (i: number, patch: Partial<HourRow>) => setHoursRows(rs => rs!.map((r, j) => (j === i ? { ...r, ...patch } : r)))
@@ -106,7 +109,9 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
   // השורות שייצאו ללקוח
   const lines: BillLine[] = []
   const onHours = hoursRows.filter(h => h.on)
-  if (oneLine && onHours.length > 1) {
+  // שורה אחת אפשרית רק כשלכל השעות אותו תעריף, אחרת הסכום לא יתאים למה שרואים בטבלה
+  const sameRate = onHours.every(h => (toAgorot(h.rate) ?? 0) === (toAgorot(onHours[0]?.rate ?? '') ?? 0))
+  if (oneLine && sameRate && onHours.length > 1) {
     const real = onHours.reduce((s, h) => s + h.seconds, 0)
     const billed = onHours.reduce((s, h) => s + billedOf(h), 0)
     const rate = toAgorot(onHours[0].rate) ?? 0
@@ -121,7 +126,9 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
   for (const p of b.products) if (prodOn[p.id]) lines.push({ type: 'product', project_product_id: p.id, description: p.name, quantity: p.quantity, unit_price: p.unit_price, amount: Math.round(p.quantity * p.unit_price) })
   for (const x of extras) {
     const q = Number(x.qty.replace(',', '.')) || 0, pr = toAgorot(x.price) ?? 0
-    if (x.desc.trim() && q > 0) lines.push({ type: 'custom', description: x.desc.trim(), quantity: q, unit_price: pr, amount: Math.round(q * pr) })
+    if (x.desc.trim() && q > 0) lines.push(x.songs?.length
+      ? { type: 'custom', songs: true, track_ids: x.songs, description: x.desc.trim(), quantity: q, unit_price: pr, amount: Math.round(q * pr) }
+      : { type: 'custom', description: x.desc.trim(), quantity: q, unit_price: pr, amount: Math.round(q * pr) })
   }
   const total = lines.reduce((s, l) => s + l.amount, 0)
   const docLines: DocLineInput[] = lines.map(l => l.type === 'hours' ? { description: l.description, quantity: hours2(l.billed_seconds), unit_price: l.rate }
@@ -159,7 +166,7 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
                 {([['up', 'כלפי מעלה'], ['nearest', 'לקרוב']] as [RoundDir, string][]).map(([v, l]) =>
                   <button key={v} type="button" role="radio" aria-checked={dir === v} aria-pressed={dir === v} onClick={() => { setDir(v); setHoursRows(rs => rs!.map(r => ({ ...r, billed: null }))) }}>{l}</button>)}
               </div>}
-              {onHours.length > 1 && <label className="check"><input type="checkbox" checked={oneLine} onChange={e => setOneLine(e.target.checked)} />שורה אחת לכל השעות</label>}
+              {onHours.length > 1 && <label className="check" title={sameRate ? undefined : 'אפשר רק כשלכל השורות אותו תעריף'}><input type="checkbox" disabled={!sameRate} checked={oneLine && sameRate} onChange={e => setOneLine(e.target.checked)} />שורה אחת לכל השעות{!sameRate && <small className="mute"> (תעריפים שונים)</small>}</label>}
             </div>
             <table className="list bill-table">
               <thead><tr><th /><th>סוג</th><th>בפועל</th><th>לחיוב (שעות)</th><th>תעריף לשעה (₪)</th><th>תיאור ללקוח</th><th className="amt">סכום</th></tr></thead>
@@ -172,7 +179,7 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
                   <td><input className="input num bill-n" inputMode="decimal" disabled={!h.on} value={h.billed ?? String(hours2(billed))} aria-label={`שעות לחיוב של ${workKind(h.kind).label}`}
                     onChange={e => setH(i, { billed: e.target.value })} />{h.billed == null && billed !== h.seconds && h.on && <small className="mute bill-was">{billed > h.seconds ? '↑' : '↓'} עוגל</small>}</td>
                   <td><input className="input num bill-n" inputMode="decimal" disabled={!h.on} value={h.rate} onChange={e => setH(i, { rate: e.target.value })} aria-label={`תעריף לשעה ל${workKind(h.kind).label}`} /></td>
-                  <td><input className="input" disabled={!h.on || oneLine} value={h.desc} onChange={e => setH(i, { desc: e.target.value })} aria-label="תיאור השורה ללקוח" /></td>
+                  <td><input className="input" disabled={!h.on || (oneLine && sameRate)} value={h.desc} onChange={e => setH(i, { desc: e.target.value })} aria-label="תיאור השורה ללקוח" /></td>
                   <td className="amt">{h.on ? money(Math.round(hours2(billed) * (toAgorot(h.rate) ?? 0))) : '—'}</td>
                 </tr>
               })}</tbody>

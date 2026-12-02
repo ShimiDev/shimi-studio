@@ -192,13 +192,24 @@ documents.post('/', async c => {
     const p = must(await first<{ document_id: string | null }>(db, `SELECT document_id FROM payments WHERE id = ?`, payment_id), 'התשלום לא נמצא')
     if (p.document_id) fail(409, 'כבר הופקה קבלה על התשלום הזה')
   }
+  // קבלה על כמה תשלומים שנרשמו ידנית (למשל שתי העברות): הם מתחברים לקבלה, ולא נוצר תשלום נוסף
+  const payment_ids = type === 'receipt' && !payment_id && Array.isArray(b.payment_ids) ? b.payment_ids.filter((x): x is string => typeof x === 'string').slice(0, 30) : []
+  if (payment_ids.length) {
+    const ps = await all<{ amount: number }>(db, `SELECT amount FROM payments WHERE client_id = ? AND document_id IS NULL AND invoice_ref IS NULL AND id IN (${payment_ids.map(() => '?').join(',')})`, client.id, ...payment_ids)
+    if (ps.length !== payment_ids.length) fail(409, 'חלק מהתשלומים כבר מחוברים לקבלה, או שהם לא של הלקוח הזה')
+    const sum = ps.reduce((t, x) => t + x.amount, 0)
+    if (sum !== total) fail(400, `סכום הקבלה (${(total / 100).toLocaleString('he-IL')} ₪) צריך להיות סכום התשלומים שנבחרו (${(sum / 100).toLocaleString('he-IL')} ₪)`)
+  }
 
   // דרישת תשלום = חיוב ביתרה. charge_ids = החיובים שכבר נרשמו (מתמחור וסגירה או מחיוב לקוח).
   // בלי charge_ids נרשם חיוב חדש בסכום הדרישה, אלא אם as_charge: false
   const charge_ids = type === 'payment_request' && Array.isArray(b.charge_ids) ? b.charge_ids.filter((x): x is string => typeof x === 'string').slice(0, 60) : []
   if (charge_ids.length) {
-    const ok = await all<{ id: string }>(db, `SELECT id FROM charges WHERE client_id = ? AND document_id IS NULL AND id IN (${charge_ids.map(() => '?').join(',')})`, client.id, ...charge_ids)
+    const ok = await all<{ id: string; amount: number }>(db, `SELECT id, amount FROM charges WHERE client_id = ? AND document_id IS NULL AND id IN (${charge_ids.map(() => '?').join(',')})`, client.id, ...charge_ids)
     if (ok.length !== charge_ids.length) fail(409, 'החיוב כבר מקושר למסמך אחר, או שהוא לא של הלקוח הזה')
+    // הסכום בסאמיט חייב להיות הסכום שנרשם ביתרה
+    const sum = ok.reduce((t, x) => t + x.amount, 0)
+    if (sum !== total && b.allow_mismatch !== true) fail(409, `סכום הדרישה (${(total / 100).toLocaleString('he-IL')} ₪) שונה מהחיוב שנרשם (${(sum / 100).toLocaleString('he-IL')} ₪). כדי לשנות סכום, מוחקים את החיוב ומחייבים מחדש`)
   }
   const newCharge = type === 'payment_request' && !charge_ids.length && b.as_charge !== false
 
@@ -248,7 +259,10 @@ documents.post('/', async c => {
   // הדרישה נסגרת רק כשהקבלות עליה מכסות את כל הסכום. קבלה חלקית משאירה אותה פתוחה
   if (request) stmts.push(db.prepare(`UPDATE documents SET closed_at = ? WHERE id = ?
       AND (SELECT COALESCE(SUM(r.amount),0) FROM documents r WHERE r.request_id = ? AND r.cancelled_at IS NULL) >= amount`).bind(at, request.id, request.id))
-  if (payment_id) stmts.push(db.prepare(`UPDATE payments SET document_id = (SELECT id FROM documents WHERE sumit_id = ?) WHERE id = ?`).bind(r.DocumentID, payment_id))
+  // קבלה על תשלום אחד: הסכום של התשלום מתעדכן לסכום הקבלה, כדי שהיתרה תתאים למסמך
+  if (payment_id) stmts.push(db.prepare(`UPDATE payments SET document_id = (SELECT id FROM documents WHERE sumit_id = ?), amount = ? WHERE id = ?`).bind(r.DocumentID, total, payment_id))
+  if (payment_ids.length) stmts.push(db.prepare(`UPDATE payments SET document_id = (SELECT id FROM documents WHERE sumit_id = ?) WHERE id IN (${payment_ids.map(() => '?').join(',')}) AND document_id IS NULL`)
+    .bind(r.DocumentID, ...payment_ids))
   if (charge_ids.length) stmts.push(db.prepare(`UPDATE charges SET document_id = (SELECT id FROM documents WHERE sumit_id = ?) WHERE id IN (${charge_ids.map(() => '?').join(',')}) AND document_id IS NULL`)
     .bind(r.DocumentID, ...charge_ids))
   if (newCharge) stmts.push(db.prepare(`INSERT INTO charges (id, client_id, project_id, description, amount, charged_at, document_id, from_document)

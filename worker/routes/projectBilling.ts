@@ -6,6 +6,7 @@ import { all, first, run, uid, must, fail, nowIso } from '../lib/db'
 import { body, str, int, num, oneOf, iso } from '../lib/validate'
 import { getSettings } from './settings'
 import { SECONDS_SQL } from './clients'
+import { fixedPrice, fixedCharged } from './money'
 import type { BillLine, BillingMode, Charge, Client, Project, ProjectBilling, ProjectProduct, WorkKind } from '../../shared/types'
 
 const UNITS = ['hour', 'song', 'project', 'day', 'unit'] as const
@@ -64,7 +65,7 @@ export const projectBilling = new Hono<AppEnv>()
 
 export async function billingOf(db: D1Database, projectId: string): Promise<ProjectBilling> {
   const project = must(await first<Project>(db, `SELECT * FROM projects WHERE id = ?`, projectId), 'הפרויקט לא נמצא')
-  const [client, settings, entries, products, money] = await Promise.all([
+  const [client, settings, entries, products, money, fixedDone, songs] = await Promise.all([
     first<Client>(db, `SELECT * FROM clients WHERE id = ?`, project.client_id),
     getSettings(db),
     all<{ id: string; kind: WorkKind; seconds: number }>(db,
@@ -74,6 +75,8 @@ export async function billingOf(db: D1Database, projectId: string): Promise<Proj
     first<{ charged: number; paid: number }>(db,
       `SELECT (SELECT COALESCE(SUM(amount),0) FROM charges WHERE project_id = ?1) AS charged,
               (SELECT COALESCE(SUM(amount),0) FROM payments WHERE project_id = ?1) AS paid`, projectId),
+    fixedCharged(db, projectId),
+    all<{ id: string; title: string }>(db, `SELECT id, title FROM tracks WHERE project_id = ? AND status = 'done' AND charge_id IS NULL ORDER BY sort, created_at`, projectId),
   ])
   const mode: BillingMode = project.billing_mode ?? settings.billing_mode
   const byKind = new Map<WorkKind, { kind: WorkKind; seconds: number; sessions: number; entry_ids: string[] }>()
@@ -87,8 +90,9 @@ export async function billingOf(db: D1Database, projectId: string): Promise<Proj
     project_id: project.id, client_id: project.client_id, mode,
     hourly_rate: (mode === 'hourly' ? project.unit_price : null) ?? client?.hourly_rate ?? settings.default_rate,
     song_price: (mode === 'per_song' ? project.unit_price : null) ?? settings.default_song_price ?? null,
-    project_price: mode === 'fixed' ? project.unit_price ?? project.quote_amount ?? null : project.quote_amount ?? null,
-    charged: money?.charged ?? 0, paid: money?.paid ?? 0,
+    project_price: mode === 'fixed' ? fixedPrice(project) : project.quote_amount ?? null,
+    charged: money?.charged ?? 0, fixed_charged: fixedDone, paid: money?.paid ?? 0,
+    round_step: settings.round_step, round_dir: settings.round_dir, songs_open: songs,
     hours: [...byKind.values()].sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind)),
     products,
   }
@@ -147,6 +151,12 @@ projectBilling.post('/:id/bill', async c => {
       lines.push({ type: 'product', project_product_id: pp.id, description, quantity, unit_price, amount })
     } else {
       quantity = num(l, 'quantity'); unit_price = int(l, 'unit_price', { min: 0 })
+      // שורת שירים: השירים שנספרו בה מסומנים כמחויבים, כדי שחיוב הבא לא יספור אותם שוב
+      if (l.songs === true && Array.isArray(l.track_ids)) {
+        const open = new Set(billing.songs_open.map(t => t.id))
+        for (const t of l.track_ids.filter((x): x is string => typeof x === 'string' && open.has(x)))
+          stmts.push(c.env.DB.prepare(`UPDATE tracks SET charge_id = ? WHERE id = ? AND charge_id IS NULL`).bind(id, t))
+      }
       lines.push({ type: 'custom', description, amount, ...(quantity != null ? { quantity } : {}), ...(unit_price != null ? { unit_price } : {}) })
     }
     ids.push(id)

@@ -240,7 +240,13 @@ export interface ProjectBilling {
   song_price: number | null
   project_price: number | null // מחיר כולל (fixed)
   charged: number              // כבר חויב בפרויקט
+  /** מה כבר חויב מתוך המחיר הכולל (בלי שעות ומוצרים) */
+  fixed_charged: number
   paid: number
+  round_step: RoundStep
+  round_dir: RoundDir
+  /** פריטים שהסתיימו ועוד לא חויבו (לחיוב לפי שיר) */
+  songs_open: { id: string; title: string }[]
   hours: { kind: WorkKind; seconds: number; sessions: number; entry_ids: string[] }[]
   products: ProjectProduct[]   // רק מה שעוד לא חויב
 }
@@ -248,6 +254,7 @@ export interface ProjectBilling {
 /** שורת חיוב בסגירת פרויקט */
 export type BillLine =
   | { type: 'hours'; kinds: WorkKind[]; entry_ids: string[]; real_seconds: number; billed_seconds: number; rate: number; description: string; amount: number }
+  | { type: 'custom'; songs: true; track_ids: string[]; description: string; quantity: number; unit_price: number; amount: number }
   | { type: 'product'; project_product_id: string; description: string; quantity: number; unit_price: number; amount: number }
   | { type: 'custom'; description: string; amount: number; quantity?: number; unit_price?: number }
 
@@ -402,6 +409,9 @@ export interface Note {
 export interface Settings {
   billing_mode: BillingMode
   default_rate: number
+  /** עיגול שעות לחיוב, אחד לכל המסלולים: 0/15/30/60 דקות, כלפי מעלה או לקרוב */
+  round_step: RoundStep
+  round_dir: RoundDir
   /** מחיר ברירת מחדל לשיר, באגורות. 0 = לא נקבע */
   default_song_price: number
   vat_status: 'exempt' | 'licensed'
@@ -432,6 +442,8 @@ export interface Dashboard {
 export interface ChargePreview {
   mode: BillingMode
   seconds: number
+  /** השעות אחרי העיגול שבהגדרות */
+  billed_seconds: number
   rate: number          // לשעה / לשיר / מחיר כולל
   songs: number | null
   amount: number
