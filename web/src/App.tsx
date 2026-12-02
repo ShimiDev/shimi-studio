@@ -32,7 +32,7 @@ export function App() {
   const work = !!clock && clock.kind !== 'recording'
   const cls = ['app', isRec && 'rec', isSolo && 'solo', isRec && revealed && 'reveal-on', work && 'work'].filter(Boolean).join(' ')
   return (
-    <div className={cls} style={work ? { ['--wc' as string]: workKind(clock!.kind).color } : undefined}>
+    <div className={cls} data-page={route.page} style={work ? { ['--wc' as string]: workKind(clock!.kind).color } : undefined}>
       <header className="topbar">
         <a className="brand" href="#/clients" aria-label="Shimon Leibowitz Studio">
           <img src="/logo.png" alt="" width={38} height={38} />
