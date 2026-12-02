@@ -133,6 +133,8 @@ projectBilling.post('/:id/bill', async c => {
       billed = int(l, 'billed_seconds', { min: 0, max: 10_000 * 3600 }) ?? real
       unit_price = int(l, 'rate', { min: 0 })
       quantity = Math.round((billed / 3600) * 100) / 100
+      // הסכום מחושב כאן מחדש: שעות לחיוב (שתי ספרות) × תעריף. לא סומכים על מה שהדפדפן שלח
+      if (unit_price != null && amount !== Math.round(quantity * unit_price)) fail(400, 'הסכום של שורת השעות לא תואם לשעות ולתעריף. סגרו ופתחו את החלון שוב')
       for (const e of eids) stmts.push(c.env.DB.prepare(`UPDATE time_entries SET charge_id = ? WHERE id = ? AND charge_id IS NULL`).bind(id, e))
       lines.push({ type: 'hours', kinds: [...new Set(eids.map(e => openEntries.get(e)!))], entry_ids: eids, real_seconds: real, billed_seconds: billed, rate: unit_price ?? 0, description, amount })
     } else if (l.type === 'product') {

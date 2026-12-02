@@ -20,6 +20,30 @@ export const DOC_SQL = `SELECT d.*, c.name AS client_name, p.title AS project_ti
 
 /** דרישה פתוחה: לא נסגרה בסאמיט, לא נסגרה אצלנו ולא בוטלה */
 export const OPEN_REQUEST = `d.sumit_type = 13 AND d.is_draft = 0 AND d.is_closed = 0 AND d.closed_at IS NULL AND d.cancelled_at IS NULL`
+/** מאיזה תאריך קבלות נרשמות לבד כתשלומים. קבלות ישנות יותר לא נוגעות ביתרות של היום */
+export const RECEIPT_PAYMENTS_SINCE = '2026-12-02'
+
+/**
+ * קבלה = תשלום, כדי שהיתרה לגבייה תרד כשהלקוח משלם.
+ * 1. תשלום שנרשם ידנית בלי קבלה (אותו לקוח, אותו סכום, עד שבוע הפרש) מתחבר לקבלה.
+ * 2. לכל קבלה אחרת של לקוח מוכר נוצר תשלום (from_document = 1).
+ * רץ אחרי הפקה, אחרי סנכרון ואחרי שיוך מסמך ללקוח. בטוח להריץ שוב ושוב.
+ */
+export async function receiptsToPayments(db: D1Database) {
+  const RECEIPT = `d.sumit_type IN (1,2) AND d.is_draft = 0 AND d.cancelled_at IS NULL AND d.client_id IS NOT NULL AND d.doc_date >= '${RECEIPT_PAYMENTS_SINCE}'
+    AND NOT EXISTS (SELECT 1 FROM payments x WHERE x.document_id = d.id)`
+  await db.batch([
+    db.prepare(`UPDATE payments SET document_id = (SELECT d.id FROM documents d WHERE ${RECEIPT} AND d.client_id = payments.client_id AND d.amount = payments.amount
+        AND abs(julianday(d.doc_date) - julianday(substr(payments.paid_at, 1, 10))) <= 7 ORDER BY d.doc_date LIMIT 1)
+      WHERE document_id IS NULL AND client_id IS NOT NULL AND paid_at >= '${RECEIPT_PAYMENTS_SINCE}'`),
+    db.prepare(`INSERT INTO payments (id, client_id, project_id, amount, method, paid_at, notes, document_id, from_document)
+      SELECT lower(hex(randomblob(16))), d.client_id, d.project_id, d.amount, COALESCE(d.method, 'other'),
+        CASE WHEN d.doc_date = date('now') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE d.doc_date || 'T10:00:00.000Z' END,
+        'קבלה ' || COALESCE(d.number, ''), d.id, 1
+      FROM documents d WHERE ${RECEIPT}`),
+  ])
+}
+
 /** סכום הכנסה של מסמך: קבלה פלוס, קבלת זיכוי מינוס, כל השאר אפס */
 export const INCOME_SQL = `CASE WHEN d.is_draft = 1 THEN 0 WHEN d.sumit_type IN (1,2) THEN d.amount WHEN d.sumit_type IN (6,7) THEN -d.amount ELSE 0 END`
 
@@ -50,6 +74,7 @@ export async function syncDocsPage(env: Env, opts: { from?: string | null; to?: 
     ).bind(uid(), d.DocumentID, d.Type ?? 0, d.DocumentNumber ?? null, d.CustomerID || null, d.CustomerName ?? null, ymd(d.Date) ?? israelDate(), ymd(d.DueDate) ?? null,
       Math.abs(agorot(d.CompanyValue ?? d.DocumentValue)), d.Description ?? null, d.IsDraft ? 1 : 0, d.IsClosed ? 1 : 0,
       d.DocumentDownloadURL ?? null, d.DocumentPaymentURL ?? null, at)))
+    await receiptsToPayments(env.DB)
   }
   return { count: docs.length, next: data.HasNextPage ? opts.start + opts.size : null }
 }
@@ -168,6 +193,15 @@ documents.post('/', async c => {
     if (p.document_id) fail(409, 'כבר הופקה קבלה על התשלום הזה')
   }
 
+  // דרישת תשלום = חיוב ביתרה. charge_ids = החיובים שכבר נרשמו (מתמחור וסגירה או מחיוב לקוח).
+  // בלי charge_ids נרשם חיוב חדש בסכום הדרישה, אלא אם as_charge: false
+  const charge_ids = type === 'payment_request' && Array.isArray(b.charge_ids) ? b.charge_ids.filter((x): x is string => typeof x === 'string').slice(0, 60) : []
+  if (charge_ids.length) {
+    const ok = await all<{ id: string }>(db, `SELECT id FROM charges WHERE client_id = ? AND document_id IS NULL AND id IN (${charge_ids.map(() => '?').join(',')})`, client.id, ...charge_ids)
+    if (ok.length !== charge_ids.length) fail(409, 'החיוב כבר מקושר למסמך אחר, או שהוא לא של הלקוח הזה')
+  }
+  const newCharge = type === 'payment_request' && !charge_ids.length && b.as_charge !== false
+
   const email = str(b, 'email', { max: 200 }) ?? client.email
   const send = bool(b, 'send_email')
   if (send && !email) fail(400, 'אין כתובת מייל ללקוח')
@@ -213,7 +247,14 @@ documents.post('/', async c => {
       .bind(r.CustomerID, client.id, r.CustomerID))
   if (request) stmts.push(db.prepare(`UPDATE documents SET closed_at = ? WHERE id = ?`).bind(at, request.id))
   if (payment_id) stmts.push(db.prepare(`UPDATE payments SET document_id = (SELECT id FROM documents WHERE sumit_id = ?) WHERE id = ?`).bind(r.DocumentID, payment_id))
+  if (charge_ids.length) stmts.push(db.prepare(`UPDATE charges SET document_id = (SELECT id FROM documents WHERE sumit_id = ?) WHERE id IN (${charge_ids.map(() => '?').join(',')}) AND document_id IS NULL`)
+    .bind(r.DocumentID, ...charge_ids))
+  if (newCharge) stmts.push(db.prepare(`INSERT INTO charges (id, client_id, project_id, description, amount, charged_at, document_id, from_document)
+      SELECT ?, ?, ?, ?, ?, ?, id, 1 FROM documents WHERE sumit_id = ?`)
+    .bind(uid(), client.id, project_id, (description ?? lines.map(l => l.description).join(', ')).slice(0, 300) || 'דרישת תשלום', total, at, r.DocumentID))
   await db.batch(stmts)
+  // קבלה: נרשם תשלום (או מתחבר לתשלום שנרשם ידנית), והיתרה יורדת
+  if (type === 'receipt') await receiptsToPayments(db)
   return c.json(await first<Doc>(db, `${DOC_SQL} WHERE d.sumit_id = ?`, r.DocumentID), 201)
 })
 
@@ -233,7 +274,10 @@ documents.patch('/:id', async c => {
       .bind(d.sumit_customer_id, client_id, d.sumit_customer_id))
     stmts.push(db.prepare(`UPDATE documents SET client_id = ? WHERE client_id IS NULL AND sumit_customer_id = ?`).bind(client_id, d.sumit_customer_id))
   }
+  // תשלום שנוצר מהקבלה עובר עם המסמך ללקוח ולפרויקט החדשים
+  stmts.push(db.prepare(`UPDATE payments SET client_id = ?, project_id = ? WHERE document_id = ? AND from_document = 1`).bind(client_id, project_id, d.id))
   await db.batch(stmts)
+  await receiptsToPayments(db)
   return c.json(await first<Doc>(db, `${DOC_SQL} WHERE d.id = ?`, d.id))
 })
 
@@ -281,6 +325,8 @@ documents.post('/:id/cancel', async c => {
     db.prepare(`UPDATE documents SET cancelled_at = ? WHERE id = ?`).bind(at, d.id),
     // קבלה שסגרה דרישה: הדרישה חוזרת להיות פתוחה
     db.prepare(`UPDATE documents SET closed_at = NULL WHERE id = ?`).bind(d.request_id),
+    // תשלום שנוצר מהקבלה נמחק איתה (היתרה עולה בחזרה). תשלום שנרשם ידנית נשאר, בלי קבלה
+    db.prepare(`DELETE FROM payments WHERE document_id = ? AND from_document = 1`).bind(d.id),
     db.prepare(`UPDATE payments SET document_id = NULL WHERE document_id = ?`).bind(d.id),
   ])
   return c.json({ ok: true })

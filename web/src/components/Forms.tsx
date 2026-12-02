@@ -367,7 +367,7 @@ export function PaymentForm({ clientId, projectId, payment, onClose }: { clientI
 export function ChargeForm({ clientId, projectId, noProject, onClose }: { clientId: string; projectId?: string; noProject?: boolean; onClose(): void }) {
   const { bump, toast } = useStore()
   // אחרי החיוב: מציעים להפיק עליו דרישת תשלום, עם אותן שורות
-  const [charged, setCharged] = useState<{ amount: number; projectId: string | null; lines: DocLineInput[] } | null>(null)
+  const [charged, setCharged] = useState<{ id: string; amount: number; projectId: string | null; lines: DocLineInput[] } | null>(null)
   const [issue, setIssue] = useState(false)
   const f = useForm({ project_id: projectId ?? '', mode: 'time' as 'time' | 'product' | 'manual', songs: '1', amount: '', description: '', product_id: '', qty: '1', price: '' })
   const [pv, setPv] = useState<ChargePreview | null>(null)
@@ -398,7 +398,7 @@ export function ChargeForm({ clientId, projectId, noProject, onClose }: { client
     const amount = toAgorot(f.v.amount)
     if (amount == null) throw new ApiError('צריך סכום', 400)
     if (f.v.mode === 'time' && !pv) throw new ApiError('השעות עוד נטענות. נסו שוב בעוד רגע', 400)
-    await api.post('/charges', {
+    const created = await api.post<{ id: string }>('/charges', {
       client_id: clientId, project_id: f.v.project_id || null, amount, description: f.v.description,
       ...(f.v.mode === 'time' ? { from_time: true, songs: Number(f.v.songs) || 0, entry_ids: pv!.entry_ids } : {}),
       ...(f.v.mode === 'product' && prod ? { product_id: prod.id, quantity: Number(f.v.qty) || 1, unit_price: toAgorot(f.v.price) ?? prod.price } : {}),
@@ -412,9 +412,9 @@ export function ChargeForm({ clientId, projectId, noProject, onClose }: { client
       : f.v.mode === 'product' && prod && Math.round((Number(f.v.qty) || 1) * (toAgorot(f.v.price) ?? prod.price)) === amount
         ? { description: prod.name, quantity: Number(f.v.qty) || 1, unit_price: toAgorot(f.v.price) ?? prod.price }
         : { description: f.v.description, quantity: 1, unit_price: amount }
-    setCharged({ amount, projectId: f.v.project_id || null, lines: [line] })
+    setCharged({ id: created.id, amount, projectId: f.v.project_id || null, lines: [line] })
   })
-  if (charged && issue) return <DocumentForm clientId={clientId} projectId={charged.projectId} type="payment_request" lines={charged.lines} onClose={onClose} onDone={onClose} />
+  if (charged && issue) return <DocumentForm clientId={clientId} projectId={charged.projectId} type="payment_request" lines={charged.lines} chargeIds={[charged.id]} onClose={onClose} onDone={onClose} />
   if (charged) return (
     <Modal title="החיוב נרשם" onClose={onClose}>
       <p style={{ marginTop: 0 }}>נרשם חיוב של <b className="num">{money(charged.amount)}</b>. הוא כבר מופיע ביתרה לגבייה.</p>

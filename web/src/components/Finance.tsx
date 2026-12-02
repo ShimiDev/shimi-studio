@@ -39,8 +39,10 @@ const toRow = (l: DocLineInput): Row => ({ key: rowKey++, description: l.descrip
 
 /** הפקת הצעת מחיר / דרישת תשלום / קבלה בסאמיט.
  *  מתוך פרויקט אפשר להעביר שורות מוכנות (מוצרים ושעות אחרי עיגול) */
-export function DocumentForm({ clientId, projectId, type: type0 = 'payment_request', lines: lines0, requestId, paymentId, payment, description: desc0, onClose, onDone }: {
+export function DocumentForm({ clientId, projectId, type: type0 = 'payment_request', lines: lines0, requestId, paymentId, payment, description: desc0, chargeIds, onClose, onDone }: {
   clientId?: string | null; projectId?: string | null; type?: DocIssueType; lines?: DocLineInput[]
+  /** חיובים שכבר נרשמו על השורות האלה. הדרישה מתקשרת אליהם במקום לרשום חיוב חדש */
+  chargeIds?: string[]
   requestId?: string; paymentId?: string; payment?: { method: PayMethod; date: string }; description?: string
   onClose(): void; onDone?(d: Doc): void
 }) {
@@ -58,6 +60,7 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
   const [method, setMethod] = useState<PayMethod>(payment?.method ?? 'transfer')
   const [description, setDescription] = useState(desc0 ?? '')
   const [send, setSend] = useState(false)
+  const [asCharge, setAsCharge] = useState(true)
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -88,6 +91,7 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
         type, client_id: client, project_id: project || null, lines, date: docDate, due_date: type === 'payment_request' && due ? due : null,
         description: description.trim() || null, payment: type === 'receipt' ? { method } : undefined,
         request_id: requestId, payment_id: paymentId, send_email: send, email: send ? email.trim() : null,
+        ...(type === 'payment_request' ? chargeIds?.length ? { charge_ids: chargeIds } : { as_charge: asCharge } : {}),
       })
       bump(); toast(`הופקה ${DOC_TYPES[d.sumit_type] ?? 'מסמך'} מס׳ ${d.number ?? ''}${send ? ' ונשלחה במייל' : ''}`)
       onDone?.(d); onClose()
@@ -148,6 +152,12 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
           {type === 'payment_request' && <label className="field"><span>לתשלום עד (רשות)</span><input type="date" value={due} onChange={e => setDue(e.target.value)} /></label>}
         </div>
         <label className="field"><span>הערה במסמך (רשות)</span><input value={description} maxLength={300} onChange={e => setDescription(e.target.value)} /></label>
+        {type === 'payment_request' && (chargeIds?.length
+          ? <p className="mute doc-note">הדרישה מתקשרת לחיוב שנרשם עכשיו. היתרה לגבייה לא משתנה.</p>
+          : <label className="check"><input type="checkbox" checked={asCharge} onChange={e => setAsCharge(e.target.checked)} />
+              לרשום גם כחיוב ביתרה לגבייה{!asCharge && <small className="mute"> (בלי: הדרישה לא תופיע ביתרה)</small>}</label>)}
+        {type === 'receipt' && !paymentId && <p className="mute doc-note">הקבלה נרשמת גם כתשלום ומורידה את היתרה לגבייה. אם כבר רשמתם את התשלום הזה ידנית, הוא יתחבר לקבלה ולא ייספר פעמיים.</p>}
+        {type === 'quote' && <p className="mute doc-note">הצעת מחיר לא משנה את היתרה לגבייה.</p>}
         <label className="check"><input type="checkbox" checked={send} onChange={e => setSend(e.target.checked)} />לשלוח ללקוח במייל מסאמיט</label>
         {send && <label className="field"><span>כתובת מייל</span><input type="email" dir="ltr" value={email} onChange={e => setEmail(e.target.value)} /></label>}
       </FormShell>
