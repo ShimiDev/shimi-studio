@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { AppEnv, Env } from '../env'
 import { pushCustomer } from '../lib/sumit'
+import { unbilledFor } from './money'
 import { all, first, run, uid, must, nowIso, fail } from '../lib/db'
 import { body, str, oneOf, int, color, bool, num } from '../lib/validate'
 import { israelDayRange } from '../../shared/time'
@@ -80,7 +81,8 @@ clients.get('/:id', async c => {
     all<Note>(c.env.DB, `SELECT n.*, t.kind AS entry_kind, t.title AS entry_title, t.started_at AS entry_started_at FROM notes n LEFT JOIN time_entries t ON t.id = n.time_entry_id WHERE n.client_id = ? ORDER BY n.created_at DESC LIMIT 200`, id),
     all<Reminder>(c.env.DB, `SELECT * FROM reminders WHERE client_id = ? ORDER BY done_at IS NOT NULL, created_at DESC LIMIT 200`, id),
   ])
-  return c.json({ client, projects, time, charges, payments, appointments: appts, all_appointments: allAppts, totals, notes, tasks })
+  const unbilled = await unbilledFor(c.env.DB, id)
+  return c.json({ client, projects, time, charges, payments, appointments: appts, all_appointments: allAppts, totals, notes, tasks, unbilled })
 })
 
 /** סוג הלקוח: type_id מהרשימה. העמודה הישנה kind מתעדכנת לסוג המקביל, או "אחר" לסוג חדש */

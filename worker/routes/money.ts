@@ -49,6 +49,19 @@ async function preview(db: D1Database, clientId: string, projectId: string | nul
   return { mode, seconds, rate, songs, amount, entry_ids: entries.map(e => e.id), description }
 }
 
+/** שעות שעוד לא חויבו ללקוח, לפי פרויקט, עם הסכום לפי התעריף (רק בתמחור לפי שעה) */
+export async function unbilledFor(db: D1Database, clientId: string) {
+  const groups = await all<{ project_id: string | null; title: string | null }>(db,
+    `SELECT DISTINCT t.project_id, p.title FROM time_entries t LEFT JOIN projects p ON p.id = t.project_id
+     WHERE t.client_id = ? AND t.ended_at IS NOT NULL AND t.charge_id IS NULL`, clientId)
+  const by = await Promise.all(groups.map(async g => {
+    const pv = await preview(db, clientId, g.project_id, null)
+    return { project_id: g.project_id, title: g.title, seconds: pv.seconds, amount: pv.mode === 'hourly' ? pv.amount : null }
+  }))
+  const open = by.filter(b => b.seconds > 0)
+  return { seconds: open.reduce((t, b) => t + b.seconds, 0), amount: open.reduce((t, b) => t + (b.amount ?? 0), 0), by: open }
+}
+
 export const charges = new Hono<AppEnv>()
 
 charges.get('/', async c => {
