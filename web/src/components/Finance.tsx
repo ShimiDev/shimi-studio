@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Combo, type ComboItem } from './Combo'
+import { busy } from '../busy'
 import { Modal, FormShell } from './Modal'
 import { clientItems } from './Forms'
 import { api, ApiError } from '../api'
@@ -283,7 +284,7 @@ async function uploadExpenseFile(id: string, file: File) {
   if (type.startsWith('image/') && (file.size > 600_000 || !['image/jpeg', 'image/png', 'image/webp'].includes(type))) { blob = await shrinkImage(file); type = 'image/jpeg' }
   if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(type)) throw new ApiError('אפשר לצרף PDF או תמונה', 400)
   if (blob.size > 1_900_000) throw new ApiError('הקובץ גדול מדי (עד 1.9MB)', 400)
-  const res = await fetch(`/api/expenses/${id}/file`, { method: 'PUT', body: blob, headers: { 'Content-Type': type, 'X-File-Name': encodeURIComponent(file.name) }, credentials: 'same-origin' })
+  const res = await busy.track(fetch(`/api/expenses/${id}/file`, { method: 'PUT', body: blob, headers: { 'Content-Type': type, 'X-File-Name': encodeURIComponent(file.name) }, credentials: 'same-origin' }))
   if (!res.ok) throw new ApiError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'העלאת הקובץ נכשלה', res.status)
 }
 

@@ -1,4 +1,6 @@
 // עטיפה קטנה ל-fetch: כל שגיאה מהשרת חוזרת כהודעה בעברית
+import { busy } from './busy'
+
 export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message) }
 }
@@ -6,12 +8,12 @@ export class ApiError extends Error {
 async function req<T>(method: string, path: string, data?: unknown): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`/api${path}`, {
+    res = await busy.track(fetch(`/api${path}`, {
       method,
       headers: data !== undefined ? { 'Content-Type': 'application/json' } : undefined,
       body: data !== undefined ? JSON.stringify(data) : undefined,
       credentials: 'same-origin',
-    })
+    }), method !== 'GET')
   } catch {
     throw new ApiError('אין חיבור לאינטרנט', 0)
   }
