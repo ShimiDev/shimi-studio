@@ -639,34 +639,56 @@ export function ExpenseForm({ expense, onClose }: { expense?: Expense; onClose()
   )
 }
 
-// ---------------- שעות ידניות ----------------
+// ---------------- סשן שהיה (בלי שעון) ----------------
+/** הוספה או עריכה של סשן ביד: שם, תאריך, שעה, משך וסוג. גם לסשן שכבר היה ולא הפעילו בו שעון */
 export function ManualTimeForm({ clientId, entry, onClose }: { clientId: string; entry?: TimeEntry; onClose(): void }) {
   const { bump, toast } = useStore()
-  const f = useForm(entry
-    ? { project_id: entry.project_id ?? '', kind: entry.kind as string, started: toLocalInput(entry.started_at), minutes: String(Math.max(1, Math.round(entrySeconds(entry) / 60))), notes: entry.notes ?? '', title: entry.title ?? '' }
-    : { project_id: '', kind: 'edit', started: toLocalInput(new Date(Date.now() - 2 * 3600e3)), minutes: '120', notes: '', title: '' })
-  // מציגים מראש לאיזה פרויקט השעות ייכנסו. "בלי פרויקט" שנבחר במפורש נשמר כך
+  const mins0 = entry ? Math.max(1, Math.round(entrySeconds(entry) / 60)) : 60
+  const [d0, t0] = toLocalInput(entry ? entry.started_at : new Date(Date.now() - 3600e3)).split('T')
+  const f = useForm({
+    project_id: entry?.project_id ?? '', track_id: entry?.track_id ?? '', kind: (entry?.kind ?? 'recording') as string,
+    day: d0, at: entry ? t0 : t0.slice(0, 3) + '00', hrs: String(Math.floor(mins0 / 60)), mins: String(mins0 % 60), notes: entry?.notes ?? '', title: entry?.title ?? '',
+  })
+  // מציגים מראש לאיזה פרויקט הסשן ייכנס. "בלי פרויקט" שנבחר במפורש נשמר כך
   const [picked, setPicked] = useState(!!entry)
   useDefaultProject(clientId, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) })
+  const proj = useData<{ tracks: Track[] }>(f.v.project_id ? `/projects/${f.v.project_id}` : null)
+  const trackList = proj.data?.tracks ?? []
+  const kinds = WORK_PICK.includes(f.v.kind as never) ? WORK_PICK : [...WORK_PICK, f.v.kind as never]
   const save = () => f.run(async () => {
-    const minutes = Number(f.v.minutes)
-    if (!Number.isInteger(minutes) || minutes < 1) throw new ApiError('כמה דקות? מספר שלם', 400)
-    const body = { project_id: f.v.project_id || null, kind: f.v.kind, started_at: fromLocalInput(f.v.started), minutes, notes: f.v.notes || null, title: f.v.title.trim() || null }
+    const h = Number(f.v.hrs || 0), m = Number(f.v.mins || 0)
+    if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || m < 0) throw new ApiError('משך: שעות ודקות במספרים שלמים', 400)
+    const minutes = h * 60 + m
+    if (minutes < 1) throw new ApiError('כמה זמן נמשך הסשן?', 400)
+    if (minutes > 24 * 60) throw new ApiError('סשן אחד עד 24 שעות', 400)
+    const pid = f.v.project_id || null
+    const body = { project_id: pid, track_id: (pid && f.v.track_id) || null, kind: f.v.kind, started_at: fromLocalInput(`${f.v.day}T${f.v.at}`), minutes, notes: f.v.notes || null, title: f.v.title.trim() || null }
     if (entry) await api.patch(`/time/${entry.id}`, body); else await api.post('/time', { ...body, client_id: clientId })
-    bump(); toast(entry ? 'הסשן עודכן' : 'השעות נרשמו'); onClose()
+    bump(); toast(entry ? 'הסשן עודכן' : `הסשן נוסף: ${workKind(f.v.kind as never).label}, ${h ? `${h} שע׳ ` : ''}${m ? `${m} דק׳` : ''}`.trim()); onClose()
   })
   return (
-    <Modal title={entry ? 'עריכת סשן' : 'הוספת שעות ידנית'} onClose={onClose}>
+    <Modal title={entry ? 'עריכת סשן' : 'הוספת סשן שהיה'} onClose={onClose}>
       <FormShell onSubmit={save} busy={f.busy} error={f.error} onCancel={onClose}>
-        <label className="field"><span>כותרת</span><input value={f.v.title} maxLength={160} onChange={f.set('title')} placeholder="למשל: עריכת ווקאל לשיר 3" /></label>
-        <ProjectSelect clientId={clientId} value={f.v.project_id} onChange={v => { setPicked(true); f.setV(s => ({ ...s, project_id: v })) }} />
-        <div className="fields2">
-          <label className="field"><span>סוג עבודה</span>
-            <select value={f.v.kind} onChange={f.set('kind')}>{kindOptions(f.v.kind)}</select>
-          </label>
-          <label className="field"><span>כמה דקות</span><input inputMode="numeric" value={f.v.minutes} onChange={f.set('minutes')} /></label>
+        {!entry && <p className="mute" style={{ margin: 0 }}>לסשן שכבר היה ולא הפעלתם בו שעון. הוא נכנס לרשימת הסשנים של הלקוח כמו סשן שנרשם בשעון.</p>}
+        <div className="field"><span>סוג</span>
+          <div className="seg" role="group" aria-label="סוג הסשן">
+            {kinds.map(k => <button key={k} type="button" aria-pressed={f.v.kind === k} onClick={() => f.setV(s => ({ ...s, kind: k }))}>{workKind(k).label}</button>)}
+          </div>
         </div>
-        <label className="field"><span>התחלה</span><input type="datetime-local" value={f.v.started} onChange={f.set('started')} /></label>
+        <label className="field"><span>שם הסשן</span><input value={f.v.title} maxLength={160} onChange={f.set('title')} placeholder="למשל: עריכת ווקאל לשיר 3" /></label>
+        <div className="fields2">
+          <label className="field"><span>תאריך</span><input type="date" required value={f.v.day} onChange={f.set('day')} /></label>
+          <label className="field"><span>שעת התחלה</span><input type="time" required value={f.v.at} onChange={f.set('at')} /></label>
+          <label className="field"><span>משך: שעות</span><input type="number" min={0} max={24} inputMode="numeric" value={f.v.hrs} onChange={f.set('hrs')} /></label>
+          <label className="field"><span>ודקות</span><input type="number" min={0} max={59} step={5} inputMode="numeric" value={f.v.mins} onChange={f.set('mins')} /></label>
+        </div>
+        <ProjectSelect clientId={clientId} value={f.v.project_id} onChange={v => { setPicked(true); f.setV(s => ({ ...s, project_id: v, track_id: '' })) }} />
+        {trackList.length > 0 && <label className="field"><span>פריט</span>
+          <select value={f.v.track_id} onChange={f.set('track_id')}>
+            <option value="">בלי פריט</option>
+            {trackList.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </select>
+        </label>}
         <label className="field"><span>הערה</span><input value={f.v.notes} onChange={f.set('notes')} /></label>
       </FormShell>
     </Modal>

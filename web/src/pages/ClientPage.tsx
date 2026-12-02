@@ -102,7 +102,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
     ['חיוב חדש', () => setDialog('charge')],
     ...(owes ? [] : [['רישום תשלום', () => setDialog('pay')] as [string, () => void]]),
     ['פרויקט חדש', () => setDialog('project')],
-    ['הוספת שעות ידנית', () => setDialog('time')],
+    ['הוספת סשן שהיה', () => setDialog('time')],
     ['תזכורת על הלקוח', () => setDialog('reminder')],
     ['עריכת פרטים', () => setDialog('edit')],
     ['מחיקת הלקוח…', () => setDialog('delete')],
@@ -117,7 +117,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
 
       <header className="cp-head panel">
         {S.inRoom === c.id
-          ? <div className="cp-ava ava-empty" style={{ background: `linear-gradient(160deg, ${c.color_a}22, ${c.color_b}22)` }}><span className="ava-out">בחדר</span></div>
+          ? <div className="cp-ava ava-empty" style={{ background: `linear-gradient(160deg, ${c.color_a}22, ${c.color_b}22)` }}><span className="ava-out">באולפן</span></div>
           : img && <img className="cp-ava" src={img} alt="" style={{ background: avaBg(c) }} />}
         <div className="cp-id">
           <h1><LogoBadge c={c} size={34} />{c.name}{c.archived_at && <span className="pill" style={{ marginInlineStart: 8 }}>בארכיון</span>}</h1>
@@ -133,8 +133,8 @@ export function ClientPage({ clientId }: { clientId: string }) {
         </div>
         <div className="cp-actions">
           {S.inRoom && S.inRoom !== c.id
-            ? <button className="btn primary" type="button" disabled title="יש כבר לקוח בחדר. קודם מסיימים את הסשן שלו">החדר תפוס</button>
-            : <button className="btn primary" type="button" onClick={() => S.go({ page: 'control', clientId: c.id })}>לחדר ←</button>}
+            ? <button className="btn primary" type="button" disabled title="יש כבר לקוח באולפן. אפשר לרוקן את האולפן מהלחצן למעלה">האולפן תפוס</button>
+            : <button className="btn primary" type="button" onClick={() => S.go({ page: 'control', clientId: c.id })}>לאולפן ←</button>}
           <button className="btn" type="button" onClick={() => setDialog('appt')}>קביעת תור</button>
           <button className={`btn ${working ? 'rec-on' : ''}`} type="button" onClick={e => working ? S.stopClock() : setMenuEl(e.currentTarget)}>{working ? `עצירת ${workKind(S.clock!.kind).label}` : 'שעון עבודה'}</button>
           <button className="icon-btn" type="button" aria-label="עוד פעולות" aria-haspopup="menu" aria-expanded={!!moreEl} onClick={e => setMoreEl(moreEl ? null : e.currentTarget)}>{Ico.more}</button>
@@ -143,8 +143,8 @@ export function ClientPage({ clientId }: { clientId: string }) {
 
       {S.inRoom && S.inRoom !== c.id && (
         <div className="room-busy" role="status">
-          <span>יש כבר לקוח בחדר. כדי להכניס את {c.name}, קודם מסיימים את הסשן הנוכחי.</span>
-          <button className="btn small" type="button" onClick={() => S.go({ page: 'control' })}>לחדר הבקרה</button>
+          <span>יש כבר לקוח באולפן. כדי להכניס את {c.name}, קודם מרוקנים את האולפן.</span>
+          <button className="btn small" type="button" onClick={() => S.go({ page: 'control' })}>לאולפן</button>
         </div>
       )}
 
@@ -201,7 +201,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
             </div>)}</div></>}
           {doneTasks.length > 0 && <details className="cp-done"><summary className="cp-sub">משימות שבוצעו ({doneTasks.length})</summary>
             {doneTasks.map(t => <label key={t.id} className="cp-task done"><input type="checkbox" checked onChange={() => toggleTask(t)} /><span className="grow">{t.text}</span></label>)}</details>}
-          {!d.notes.length && !d.tasks.length && <div className="empty">אין עדיין הערות או משימות. אפשר להוסיף גם מחדר הבקרה, תוך כדי הקלטה.</div>}
+          {!d.notes.length && !d.tasks.length && <div className="empty">אין עדיין הערות או משימות. אפשר להוסיף גם מהאולפן, תוך כדי הקלטה.</div>}
         </div>}
 
         {tab === 'appts' && (d.all_appointments.length ? <div className="cp-rows">
@@ -215,6 +215,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
           })}
         </div> : <div className="empty">עוד לא נקבעו תורים.</div>)}
 
+        {tab === 'time' && <button className="btn small" type="button" aria-haspopup="dialog" onClick={() => setDialog('time')}>+ הוספת סשן שהיה</button>}
         {tab === 'time' && (d.time.length ? <div className="cp-rows">
           {d.time.map(t => <div key={t.id} className="cp-row">
             <span className="nowrap">{date(t.started_at)}</span>

@@ -812,3 +812,6 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .logo-badge { border-radius: 50%; object-fit: contain; background: #fff; padding: 2px; box-sizing: border-box; box-shadow: 0 0 0 1px var(--line2), 0 1px 3px rgb(0 0 0 / .25); flex: none; display: inline-block; vertical-align: middle }
 .card-top .logo-badge { margin-top: 0 }
 .cp-id h1 .logo-badge, .client-top h3 .logo-badge { margin-inline-end: 8px; border-radius: 50%; position: relative; top: -2px }
+
+/* "לרוקן את האולפן" בסרגל העליון */
+.empty-studio small { color: var(--mute); font-weight: 400 }

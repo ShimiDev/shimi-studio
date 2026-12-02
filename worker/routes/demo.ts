@@ -161,7 +161,7 @@ function build(now = new Date()) {
     exp('software', 'Avid Pro Tools', 15900, m + 5)
     exp('software', 'Splice', 4500, m + 7)
   }
-  exp('equipment', 'מיקרופון Neumann TLM 103', 489000, -70, 'לחדר ההקלטות')
+  exp('equipment', 'מיקרופון Neumann TLM 103', 489000, -70, 'לאולפן')
   exp('equipment', 'כבלי XLR ומעמדים', 38000, -33)
   exp('other', 'כיבוד ללקוחות', 12000, -12)
   exp('equipment', 'אוזניות מוניטור', 69000, -6)
@@ -193,7 +193,7 @@ function build(now = new Date()) {
     { id: 'r1', client_id: 'noa', text: 'לשלוח לנועה את הסקיצה של שיר 6', due_at: at(1, 9), done_at: null },
     { id: 'r2', client_id: 'hatzer', text: 'לגבות מהחצר את יתרת השירים', due_at: at(2, 10), done_at: null },
     { id: 'r3', client_id: 'dana', text: 'לשלוח לדנה חשבון על 6 השעות', due_at: at(0, 18), done_at: null },
-    { id: 'r4', client_id: null, text: 'להזמין כבל XLR חדש לחדר', due_at: null, done_at: null },
+    { id: 'r4', client_id: null, text: 'להזמין כבל XLR חדש לאולפן', due_at: null, done_at: null },
     { id: 'r5', client_id: 'omer', text: 'להכין לעומר הצעת מחיר לסינגל', due_at: at(2, 12), done_at: null },
     { id: 'r6', client_id: 'erev', text: 'לגבות את חודש שעבר מהפודקאסט', due_at: null, done_at: at(-20, 12) },
   ]

@@ -44,4 +44,4 @@ INSERT INTO appointments (id, client_id, title, kind, starts_at, ends_at) VALUES
 INSERT INTO reminders (id, client_id, text) VALUES
  ('r1','c-noa','לשלוח לנועה את המיקס הראשון'),
  ('r2','c-erev','לגבות את יתרת אוקטובר'),
- ('r3',NULL,'להזמין כבל XLR חדש לחדר');
+ ('r3',NULL,'להזמין כבל XLR חדש לאולפן');
