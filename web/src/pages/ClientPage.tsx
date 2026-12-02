@@ -28,6 +28,8 @@ export interface ClientDetail {
   totals: { charged: number; paid: number; sessions: number }
   notes: Note[]
   tasks: Reminder[]
+  /** שעות שהסתיימו ועוד לא חויבו. amount רק בתמחור לפי שעה */
+  unbilled?: { seconds: number; amount: number; by: { project_id: string | null; title: string | null; seconds: number; amount: number | null }[] }
 }
 type Tab = 'notes' | 'appts' | 'time' | 'ledger' | 'money'
 type Dialog = null | 'pay' | 'charge' | 'appt' | 'time' | 'edit' | 'project' | 'reminder' | 'doc' | 'delete'
@@ -151,6 +153,9 @@ export function ClientPage({ clientId }: { clientId: string }) {
           <span>{c.balance < 0 ? 'זכות' : 'יתרה לגבייה'}</span>
           <b className="num">{money(Math.abs(c.balance))}</b>
           {owes && <button className="btn small" type="button" onClick={() => setDialog('pay')}>רישום תשלום</button>}
+          {d.unbilled && d.unbilled.seconds > 0 && <small className="unbilled" title={d.unbilled.by.map(b => `${b.title ?? 'בלי פרויקט'}: ${hours(b.seconds)}${b.amount != null ? ` · ${money(b.amount)}` : ''}`).join('\n')}>
+            + {hours(d.unbilled.seconds)} עבודה שעוד לא חויבו{d.unbilled.amount ? ` (${money(d.unbilled.amount)})` : ''}
+            {' '}<button className="linkish" type="button" onClick={() => setDialog('charge')}>לחיוב</button></small>}
         </div>
         <div><span>תור הבא</span><b className="txt">{upcoming[0] ? when(upcoming[0].starts_at) : '—'}</b>
           {upcoming[0] && <small className="num">{time(upcoming[0].starts_at)}–{time(upcoming[0].ends_at)}</small>}</div>
