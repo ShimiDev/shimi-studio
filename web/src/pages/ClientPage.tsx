@@ -107,6 +107,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
     ['עריכת פרטים', () => setDialog('edit')],
     ['מחיקת הלקוח…', () => setDialog('delete')],
   ]
+  const openWork = d.unbilled?.by.filter(w => w.seconds > 0) ?? []
   const openTasks = d.tasks.filter(t => !t.done_at)
   const doneTasks = d.tasks.filter(t => t.done_at)
   const tabs: [Tab, string, number][] = [['notes', 'הערות ומשימות', d.notes.length + openTasks.length], ['appts', 'תורים', d.all_appointments.length], ['time', 'סשנים', d.time.length], ['ledger', 'חשבון', ledger.length], ['money', 'כרטסת', 0]]
@@ -148,15 +149,22 @@ export function ClientPage({ clientId }: { clientId: string }) {
         </div>
       )}
 
-      <div className="cp-sum panel">
+      <div className={`cp-sum panel${openWork.length ? ' has-open' : ''}`}>
         <div className={owes ? 'due' : c.balance < 0 ? 'ok' : ''}>
           <span>{c.balance < 0 ? 'זכות' : 'יתרה לגבייה'}</span>
           <b className="num">{money(Math.abs(c.balance))}</b>
+          {openWork.length > 0 && <small>רק מה שכבר חויב. עבודה שלא חויבה מופיעה בנפרד</small>}
           {owes && <button className="btn small" type="button" onClick={() => setDialog('pay')}>רישום תשלום</button>}
-          {d.unbilled && d.unbilled.seconds > 0 && <small className="unbilled" title={d.unbilled.by.map(b => `${b.title ?? 'בלי פרויקט'}: ${hours(b.seconds)}${b.amount != null ? ` · ${money(b.amount)}` : ''}`).join('\n')}>
-            + {hours(d.unbilled.seconds)} עבודה שעוד לא חויבו{d.unbilled.amount ? ` (${money(d.unbilled.amount)})` : ''}
-            {' '}<button className="linkish" type="button" onClick={() => setDialog('charge')}>לחיוב</button></small>}
         </div>
+        {openWork.length > 0 && <div className="cp-open">
+          <span>עבודה שעוד לא חויבה</span>
+          <b className="num">{hours(d.unbilled!.seconds)}</b>
+          {d.unbilled!.amount > 0 && <small>שווי לפי התעריף: {money(d.unbilled!.amount)}</small>}
+          <ul className="cp-open-rows">{openWork.map(w => <li key={w.project_id ?? 'none'}>
+            <span className="grow" title={w.title ?? 'בלי פרויקט'}>{w.title ?? 'בלי פרויקט'} · <span className="num">{hours(w.seconds)}</span></span>
+            <button className="btn small primary" type="button" onClick={() => S.openBilling(c.id, w.project_id)}>לחיוב</button>
+          </li>)}</ul>
+        </div>}
         <div><span>תור הבא</span><b className="txt">{upcoming[0] ? when(upcoming[0].starts_at) : '—'}</b>
           {upcoming[0] && <small className="num">{time(upcoming[0].starts_at)}–{time(upcoming[0].ends_at)}</small>}</div>
         <div><span>באולפן</span><b className="txt">{hours(c.seconds)}</b><small>{d.totals.sessions} סשנים{c.last_session ? ` · אחרון ${date(c.last_session)}` : ''}</small></div>
@@ -229,7 +237,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
                   {d.projects.filter(p => p.status === 'active' || p.id === t.project_id).map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
                 </select>)}
             {t.charge_id ? <span className="pill ok">חויב</span> : t.ended_at
-              ? <><button className="btn small ghost" type="button" onClick={() => setEditing({ entry: t })}>עריכה</button>
+              ? <><span className="pill open-h">לא חויב</span><button className="btn small ghost" type="button" onClick={() => setEditing({ entry: t })}>עריכה</button>
                 <button className="btn small ghost" type="button" aria-label="מחיקת הרישום" onClick={() => del(`/time/${t.id}`, 'למחוק את הרישום?')}>מחיקה</button></>
               : null}
           </div>)}

@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, useData } from '../store'
 import { api } from '../api'
-import { money, date } from '../format'
+import { money, date, hours } from '../format'
 import { Combo } from '../components/Combo'
 import { clientItems } from '../components/Forms'
 import {
@@ -15,9 +15,11 @@ import { israelDate, addDays } from '../../../shared/time'
 import { EXPENSE_CATEGORIES, type ClientSummary, type Doc, type Expense, type FinanceSummary, type OwnerDraw, type SumitStatus } from '../../../shared/types'
 
 type Mode = 'year' | 'month' | 'range'
-type Tab = 'docs' | 'open' | 'expenses' | 'draws' | 'unassigned' | 'unreceipted'
+type Tab = 'docs' | 'unbilled' | 'open' | 'expenses' | 'draws' | 'unassigned' | 'unreceipted'
 type DocKind = '' | 'receipt' | 'request' | 'quote'
 const MONTH_NAMES = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר']
+/** עבודה שעוד לא חויבה: לקוח + פרויקט */
+interface UnbilledRow { client_id: string; client_name: string; project_id: string | null; title: string | null; seconds: number; amount: number | null }
 const lastDay = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate()
 
 /** הסינון נשמר בדפדפן, כדי לחזור לאותה תצוגה */
@@ -29,7 +31,7 @@ function loadFilter(): Filter {
 }
 
 export function MoneyPage() {
-  const { bump, fail, toast } = useStore()
+  const { bump, fail, toast, openBilling } = useStore()
   const [f, setF] = useState<Filter>(loadFilter)
   useEffect(() => { try { localStorage.setItem('money-filter', JSON.stringify(f)) } catch { /* לא חשוב */ } }, [f])
   const set = (p: Partial<Filter>) => setF(s => ({ ...s, ...p }))
@@ -57,12 +59,13 @@ export function MoneyPage() {
   const unassigned = useData<Doc[]>(tab === 'unassigned' ? `/documents?unassigned=1` : null)
   const exps = useData<Expense[]>(tab === 'expenses' ? `/expenses?from=${encodeURIComponent(u0)}&to=${encodeURIComponent(u1)}${scope}` : null)
   const drawList = useData<OwnerDraw[]>(tab === 'draws' ? `/draws?from=${from}&to=${to}` : null)
+  const unbilled = useData<{ rows: UnbilledRow[]; seconds: number; amount: number }>(`/finance/unbilled?x=1${scope}`)
   const s = sum.data
   const filtered = !!(f.client || f.project)
   // לשונית שנעלמה (למשל אחרי ששויכו כל המסמכים) חוזרת למסמכים
   useEffect(() => {
-    if ((tab === 'unassigned' && s && !s.unassigned) || (tab === 'unreceipted' && s && !s.unreceipted) || (tab === 'draws' && filtered)) setTab('docs')
-  }, [tab, s, filtered])
+    if ((tab === 'unassigned' && s && !s.unassigned) || (tab === 'unreceipted' && s && !s.unreceipted) || (tab === 'draws' && filtered) || (tab === 'unbilled' && unbilled.data && !unbilled.data.rows.length)) setTab('docs')
+  }, [tab, s, filtered, unbilled.data])
 
   const del = async (path: string, text: string) => {
     if (!confirm(text)) return
@@ -76,7 +79,7 @@ export function MoneyPage() {
   const shiftMonth = (n: number) => { const d = new Date(Date.UTC(f.year, f.month - 1 + n, 1)); set({ mode: 'month', year: d.getUTCFullYear(), month: d.getUTCMonth() + 1 }) }
 
   const tabs: [Tab, string, number?][] = [
-    ['docs', 'מסמכים'], ['open', 'דרישות פתוחות', s?.future.count], ['expenses', 'הוצאות'], ...(!filtered ? [['draws', 'משיכות שכר'] as [Tab, string]] : []),
+    ['docs', 'מסמכים'], ...(unbilled.data?.rows.length ? [['unbilled', 'עבודה שלא חויבה', unbilled.data.rows.length] as [Tab, string, number]] : []), ['open', 'דרישות פתוחות', s?.future.count], ['expenses', 'הוצאות'], ...(!filtered ? [['draws', 'משיכות שכר'] as [Tab, string]] : []),
     ...(s?.unassigned ? [['unassigned', 'ממתינים לשיוך', s.unassigned] as [Tab, string, number]] : []),
     ...(s?.unreceipted ? [['unreceipted', 'תשלומים בלי קבלה', s.unreceipted] as [Tab, string, number]] : []),
   ]
@@ -129,6 +132,8 @@ export function MoneyPage() {
         <div className="stat gold"><small>הכנסות (קבלות)</small><b>{money(s?.income)}</b></div>
         <div className="stat"><small>הוצאות</small><b>{money(s?.expenses)}</b></div>
         <div className="stat"><small>רווח</small><b className={(s?.profit ?? 0) < 0 ? 'neg' : undefined}>{money(s?.profit)}</b></div>
+        {!!unbilled.data?.rows.length && <button className="stat as-btn" type="button" onClick={() => setTab('unbilled')}><small>עבודה שלא חויבה</small>
+          <b>{hours(unbilled.data.seconds)}</b><span className="mute">{unbilled.data.amount ? `כ-${money(unbilled.data.amount)} · ` : ''}{unbilled.data.rows.length} לחיוב</span></button>}
         <button className="stat as-btn" type="button" onClick={() => setTab('open')}><small>עתידי · דרישות פתוחות</small><b>{money(s?.future.amount)}</b>
           {!!s?.future.count && <span className="mute">{s.future.count} דרישות</span>}</button>
         {!filtered && <button className="stat as-btn" type="button" onClick={() => setTab('draws')}><small>משיכות שכר</small><b>{money(s?.draws)}</b>
@@ -160,6 +165,18 @@ export function MoneyPage() {
                 <button key={k} type="button" className="chip" aria-pressed={kind === k} onClick={() => setKind(k)}>{l}</button>)}
             </div>
             <DocTable docs={docs.data} showClient={!f.client} empty="אין מסמכים בתקופה הזו." />
+          </>}
+          {tab === 'unbilled' && <>
+            <p className="mute" style={{ marginTop: 0 }}>סשנים שהסתיימו ועוד לא נרשם עליהם חיוב. הם לא נכנסים ליתרה לגבייה של הלקוח עד שמחייבים אותם.</p>
+            {unbilled.data?.rows.length ? <table className="list"><thead><tr><th>לקוח</th><th>פרויקט</th><th>שעות</th><th>שווי לפי התעריף</th><th /></tr></thead><tbody>
+              {unbilled.data.rows.map(r => <tr key={`${r.client_id}:${r.project_id ?? ''}`}>
+                <td><a className="linkish" href={`#/client/${r.client_id}`}>{r.client_name}</a></td>
+                <td>{r.project_id ? <a className="linkish" href={`#/project/${r.project_id}`}>{r.title}</a> : <span className="mute">בלי פרויקט</span>}</td>
+                <td className="num">{hours(r.seconds)}</td>
+                <td className="amt">{r.amount != null ? money(r.amount) : <span className="mute">לפי שיר / מחיר כולל</span>}</td>
+                <td><button className="btn small primary" type="button" onClick={() => openBilling(r.client_id, r.project_id)}>לחיוב</button></td>
+              </tr>)}
+            </tbody></table> : <div className="empty">כל העבודה חויבה.</div>}
           </>}
           {tab === 'open' && <DocTable docs={openDocs.data} showClient={!f.client} empty="אין דרישות תשלום פתוחות." />}
           {tab === 'unassigned' && <>
