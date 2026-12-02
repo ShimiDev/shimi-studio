@@ -1,0 +1,170 @@
+/* ============================================================
+   שכבת הצבעים. שימי ביקש ממשק צבעוני ולא מונוטוני:
+   ירוק, כחול, סגול, כתום, ורוד, טורקיז. כל אזור מקבל צבע משלו.
+   הזהב נשאר לסמל של האולפן בלבד.
+   הקובץ נטען אחרון, ומשתמש רק בטוקנים שמוגדרים כאן או ב-styles.css.
+   ============================================================ */
+
+/* מצב כהה: צבעים זוהרים, טקסט כהה עליהם */
+:root, .app.rec {
+  --c-green: #3ddc84;
+  --c-blue: #4d9fff;
+  --c-purple: #a879ff;
+  --c-orange: #ff8a3d;
+  --c-pink: #ff5fae;
+  --c-teal: #2ad4c4;
+  --c-yellow: #ffd43b;
+  --on-vivid: #0b0a0c;     /* טקסט על צבע מלא */
+  --tint-a: 14%;           /* כמה צבע נכנס לרקע של כרטיס */
+  --glow-a: 22%;
+}
+
+/* מצב בהיר: אותם צבעים, כהים יותר כדי שיהיו קריאים על נייר */
+:root[data-theme="light"] {
+  --c-green: #12a150;
+  --c-blue: #1f6fe5;
+  --c-purple: #7a3fe0;
+  --c-orange: #e4630d;
+  --c-pink: #d6307c;
+  --c-teal: #0b9a8e;
+  --c-yellow: #c08f00;
+  --on-vivid: #ffffff;
+  --tint-a: 9%;
+  --glow-a: 12%;
+}
+
+/* צבע ראשי לכל עמוד. ברירת המחדל סגול */
+.app { --accent: var(--c-purple) }
+.app[data-page="clients"], .app[data-page="client"], .app[data-page="project"] { --accent: var(--c-blue) }
+.app[data-page="control"] { --accent: var(--c-pink) }
+.app[data-page="calendar"] { --accent: var(--c-green) }
+.app[data-page="money"] { --accent: var(--c-orange) }
+.app[data-page="settings"] { --accent: var(--c-purple) }
+
+/* רקע: כתמי אור צבעוניים עדינים מאחורי הכול */
+.app:not(.rec) {
+  background:
+    radial-gradient(900px 520px at 100% -10%, color-mix(in srgb, var(--c-purple) var(--glow-a), transparent), transparent 70%),
+    radial-gradient(800px 500px at -5% 10%, color-mix(in srgb, var(--c-blue) var(--glow-a), transparent), transparent 70%),
+    radial-gradient(900px 600px at 50% 115%, color-mix(in srgb, var(--c-green) calc(var(--glow-a) * .7), transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* פס צבעוני מתחת לסרגל העליון */
+.topbar { border-bottom: 0; box-shadow: 0 1px 0 var(--line) }
+.topbar::after { content: ""; position: absolute; inset-inline: 0; bottom: -2px; height: 2px; pointer-events: none;
+  background: linear-gradient(90deg, var(--c-green), var(--c-teal), var(--c-blue), var(--c-purple), var(--c-pink), var(--c-orange)) }
+
+/* לשוניות: כל לשונית בצבע משלה */
+.tabs { background: color-mix(in srgb, var(--panel) 85%, transparent) }
+.tab { --tc: var(--c-blue); display: inline-flex; align-items: center; gap: 7px; transition: background .2s, color .2s }
+.tab::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tc); flex: 0 0 auto }
+.tab:nth-child(2) { --tc: var(--c-pink) }
+.tab:nth-child(3) { --tc: var(--c-green) }
+.tab:nth-child(4) { --tc: var(--c-orange) }
+.tab:nth-child(5) { --tc: var(--c-purple) }
+.tab:hover { color: var(--fg); background: color-mix(in srgb, var(--tc) 14%, transparent) }
+.tab[aria-current="page"] { background: var(--tc); color: var(--on-vivid); font-weight: 700; box-shadow: 0 4px 16px color-mix(in srgb, var(--tc) 40%, transparent) }
+.tab[aria-current="page"]::before { background: var(--on-vivid); opacity: .55 }
+
+/* כותרת עמוד עם פס בצבע העמוד */
+h1.page, .cal-title h1 { display: inline-block; position: relative; padding-bottom: 4px }
+h1.page::after, .cal-title h1::after { content: ""; position: absolute; inset-inline-start: 0; bottom: -2px; width: 46px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 30%, transparent)) }
+
+/* כפתורים */
+.btn:hover { border-color: var(--accent) }
+.btn.primary { background: var(--accent); color: var(--on-vivid); box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 35%, transparent) }
+.btn.primary:hover, :root[data-theme="light"] .btn.primary:hover { background: color-mix(in srgb, var(--accent) 85%, var(--fg)) }
+.quick:hover { border-color: var(--accent); color: var(--accent) }
+.seg button[aria-pressed="true"], .chip[aria-pressed=true] { background: var(--accent); color: var(--on-vivid); border-color: var(--accent); font-weight: 600 }
+.seg button:hover:not([aria-pressed="true"]) { border-color: var(--accent); color: var(--fg) }
+:focus-visible { outline-color: var(--accent) }
+.field input:focus, .field select:focus, .field textarea:focus, .input:focus, .search:focus { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent) }
+.check input, .rem input { accent-color: var(--accent) }
+
+/* תגיות צבעוניות חזקות יותר */
+.pill.due, .pill.warn { background: color-mix(in srgb, var(--c-orange) 20%, transparent); color: var(--c-orange); font-weight: 600 }
+.pill.ok { background: color-mix(in srgb, var(--c-green) 18%, transparent); color: var(--c-green); font-weight: 600 }
+.pill.new { background: color-mix(in srgb, var(--c-purple) 22%, transparent); color: var(--c-purple); font-weight: 600 }
+
+/* פאנלים: כל פאנל בצבע אחר, פס עליון וכותרת צבעונית */
+.panel { --pc: var(--c-blue); position: relative; border-top: 3px solid var(--pc);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pc) var(--tint-a), var(--panel)), var(--panel) 120px) }
+.panel:nth-of-type(5n+2) { --pc: var(--c-purple) }
+.panel:nth-of-type(5n+3) { --pc: var(--c-green) }
+.panel:nth-of-type(5n+4) { --pc: var(--c-orange) }
+.panel:nth-of-type(5n+5) { --pc: var(--c-pink) }
+.panel h4 { color: var(--pc) }
+.panel.empty { --pc: var(--line2) }
+/* חדר הבקרה: צבע קבוע לכל פאנל */
+.croom > .col:first-child > .panel:nth-child(1) { --pc: var(--c-blue) }
+.croom > .col:first-child > .panel:nth-child(2) { --pc: var(--c-orange) }
+.croom > .col:last-child > .panel:nth-child(1) { --pc: var(--c-green) }
+.croom .panel.money { --pc: var(--c-purple) }
+.money b.big { color: var(--c-purple) }
+
+/* קוביות נתונים בכרטיס הלקוח */
+.kv div { --kc2: var(--c-blue); background: color-mix(in srgb, var(--kc2) 13%, var(--panel2)); border-inline-start: 3px solid var(--kc2) }
+.kv div:nth-child(2) { --kc2: var(--c-green) }
+.kv div:nth-child(3) { --kc2: var(--c-purple) }
+.kv div:nth-child(4) { --kc2: var(--c-orange) }
+.kv .due { --kc2: var(--c-orange) }
+.kv .due b { color: var(--c-orange) }
+
+/* כרטיסי סטטיסטיקה (כספים): כל אחד בצבע משלו */
+.stat { --sc: var(--c-green); border-top: 3px solid var(--sc);
+  background: linear-gradient(160deg, color-mix(in srgb, var(--sc) calc(var(--tint-a) + 6%), var(--panel)), var(--panel) 75%) }
+.stat:nth-child(6n+2) { --sc: var(--c-orange) }
+.stat:nth-child(6n+3) { --sc: var(--c-purple) }
+.stat:nth-child(6n+4) { --sc: var(--c-blue) }
+.stat:nth-child(6n+5) { --sc: var(--c-pink) }
+.stat:nth-child(6n+6) { --sc: var(--c-teal) }
+.stat b, .stat.gold b, .stat.amber b { color: var(--sc) }
+.stat b.neg { color: var(--danger) }
+.stat.as-btn:hover { border-color: var(--sc); box-shadow: 0 6px 20px color-mix(in srgb, var(--sc) 22%, transparent) }
+
+/* גרף חודשי ופסי התקדמות */
+.legend i.inc, .mchart .inc { background: var(--c-green); fill: var(--c-green) }
+.legend i.exp, .mchart .exp { background: var(--c-orange); fill: var(--c-orange) }
+.legend i.prof, .mchart .prof { background: var(--c-purple); fill: var(--c-purple) }
+.progress i, .bars .track i { background: linear-gradient(90deg, var(--c-teal), var(--c-blue), var(--c-purple)) }
+
+/* כרטיסי לקוחות: רקע עדין בצבעי הלקוח, זוהר בריחוף */
+.card { background: linear-gradient(150deg, color-mix(in srgb, var(--ca, var(--c-blue)) var(--tint-a), var(--panel)), var(--panel) 55%, color-mix(in srgb, var(--cb, var(--c-purple)) calc(var(--tint-a) * .8), var(--panel))) }
+.card:hover { border-color: color-mix(in srgb, var(--ca, var(--c-blue)) 60%, transparent); box-shadow: 0 10px 30px color-mix(in srgb, var(--ca, var(--c-blue)) 22%, transparent) }
+.card .go { color: var(--accent) }
+
+/* יומן: היום בצבע העמוד */
+.tg-dh.is-today .tg-date b, .mg-cell.is-today .mg-num { background: var(--accent); color: var(--on-vivid) }
+.tg-dh.is-today .dow, .cal-title .heb { color: var(--accent) }
+.mg-cell.drop { background: color-mix(in srgb, var(--accent) 14%, transparent); box-shadow: inset 0 0 0 2px var(--accent) }
+.slot.now .bar { background: linear-gradient(270deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent) }
+
+/* חלון קופץ: פס צבעוני למעלה */
+.modal { border-top: 3px solid var(--accent) }
+.modal header h2 { color: var(--fg) }
+
+/* כפתור מצב כהה/בהיר */
+.theme-btn { color: var(--c-yellow) }
+.theme-btn:hover { border-color: var(--c-yellow) }
+
+/* REC: הכול חוזר לחושך. בלי כתמי אור ובלי צבעים בולטים */
+.app.rec .topbar::after { opacity: .15 }
+.app.rec .panel { background: var(--panel) }
+.app.rec .panel, .app.rec .stat { border-top-color: var(--line) }
+.app.rec .panel h4 { color: var(--mute) }
+
+/* עמוד לקוח: הכותרת בצבעי הלקוח, ושלוש קוביות סיכום בשלושה צבעים */
+.cp-head.panel { --pc: var(--c-blue) }
+.cp-sum.panel { border-top: 0; background: var(--panel); overflow: hidden }
+.cp-sum > div { --sc: var(--c-orange); border-top: 3px solid var(--sc); background: linear-gradient(170deg, color-mix(in srgb, var(--sc) calc(var(--tint-a) + 4%), var(--panel)), var(--panel) 80%) }
+.cp-sum > div:nth-child(2) { --sc: var(--c-green) }
+.cp-sum > div:nth-child(3) { --sc: var(--c-purple) }
+.cp-sum b { color: var(--sc) }
+.cp-sum .ok { --sc: var(--c-green) }
+.cp-kpis > div { border-top: 3px solid var(--c-blue) }
+.cp-kpis > div:nth-child(2) { border-top-color: var(--c-green) }
+.cp-kpis > div:nth-child(3) { border-top-color: var(--c-purple) }
+.cp-kpis > div:nth-child(4) { border-top-color: var(--c-orange) }
+.cp-appt:hover { background: color-mix(in srgb, var(--accent) 14%, var(--panel2)) }
