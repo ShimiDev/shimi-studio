@@ -72,7 +72,7 @@ export function SumitPanel({ data, save }: { data: Settings; save(p: Partial<Set
               <button className="btn small" type="button" disabled={!!busy} onClick={importDocs}>ייבוא</button></div>
             <div><b>4. ייבוא הוצאות</b><span className="mute">חשבוניות וקבלות של ספקים שנקלטו בסאמיט. אחר כך אפשר לקבוע לכל הוצאה קטגוריה ופרויקט.</span>
               <button className="btn small" type="button" disabled={!!busy} onClick={importExpenses}>ייבוא</button></div>
-            <div><b>סנכרון</b><span className="mute">קורה לבד כל רבע שעה, מסמכים והוצאות (45 הימים האחרונים). אפשר גם עכשיו.</span>
+            <div><b>סנכרון</b><span className="mute">קורה לבד כל יום ב-19:00, מסמכים והוצאות (45 הימים האחרונים). אפשר גם עכשיו.</span>
               <button className="btn small ghost" type="button" disabled={!!busy} onClick={sync}>סנכרון עכשיו</button></div>
           </div>
           {busy && <p className="mute" role="status">{busy}</p>}

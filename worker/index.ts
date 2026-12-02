@@ -67,9 +67,16 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   // כל רבע שעה: תזכורות לתורים שמתקרבים (אם הופעל בהגדרות)
-  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
+  async scheduled(e: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(runReminders(env).then(r => console.log('reminders', r)))
-    // מסמכים חדשים או שהשתנו בסאמיט (למשל דרישה שנסגרה)
-    ctx.waitUntil(syncRecent(env).then(r => console.log('sumit sync', r)).catch(e => console.error('sumit sync', e)))
+    // סנכרון מסאמיט פעם ביום, בהרצה של 19:00 שעון ישראל (גם בשעון קיץ וגם בחורף)
+    if (israelHourMinute(e.scheduledTime) === '19:00')
+      ctx.waitUntil(syncRecent(env).then(r => console.log('sumit sync', r)).catch(err => console.error('sumit sync', err)))
   },
 } satisfies ExportedHandler<Env>
+
+/** "HH:MM" בשעון ישראל, מעוגל לרבע שעה (ההרצה המתוזמנת יכולה לאחר בכמה שניות) */
+function israelHourMinute(ms: number) {
+  const t = new Date(Math.floor(ms / 900_000) * 900_000)
+  return new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(t)
+}
