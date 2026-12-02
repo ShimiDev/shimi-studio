@@ -12,7 +12,7 @@ import { money, toAgorot, fromAgorot, date, hours as fmtHours } from '../format'
 import { israelDate, israelMidnightUtc, addDays } from '../../../shared/time'
 import {
   DOC_TYPES, ISSUE_TYPES, PAY_METHODS, EXPENSE_CATEGORIES, workKind, docIncome, docOpen, docStatus,
-  type ClientSummary, type Doc, type DocLine, type DocIssueType, type Expense, type OwnerDraw, type PayMethod, type Product, type WorkReport, type Payment,
+  type ChargePreview, type ClientSummary, type Doc, type DocLine, type DocIssueType, type Expense, type OwnerDraw, type PayMethod, type Product, type WorkReport, type Payment,
 } from '../../../shared/types'
 import '../finance.css'
 
@@ -31,6 +31,26 @@ export function projectItems(list: ProjectLite[] | null | undefined, clientId?: 
 }
 
 // ---------------- הפקת מסמך ----------------
+
+/** שעות פתוחות של לקוח, לפי פרויקט, עם התעריף והסשנים (רק בתמחור לפי שעה אפשר להכניס אותן לדרישה) */
+type OpenHours = { project_id: string | null; title: string | null; pv: ChargePreview | null; seconds: number }
+const hours2 = (s: number) => Math.round(s / 36) / 100
+function useOpenHours(clientId: string, on: boolean) {
+  const { version } = useStore()
+  const [list, setList] = useState<OpenHours[] | null>(null)
+  useEffect(() => {
+    if (!on || !clientId) { setList(null); return }
+    let live = true
+    api.get<{ rows: { project_id: string | null; title: string | null; seconds: number; amount: number | null }[] }>(`/finance/unbilled?client_id=${clientId}`)
+      .then(r => Promise.all(r.rows.map(async row => ({
+        project_id: row.project_id, title: row.title, seconds: row.seconds,
+        pv: row.amount != null ? await api.get<ChargePreview>(`/charges/preview?${new URLSearchParams({ client_id: clientId, ...(row.project_id ? { project_id: row.project_id } : {}) })}`) : null,
+      }))))
+      .then(l => { if (live) setList(l) }).catch(() => live && setList([]))
+    return () => { live = false }
+  }, [clientId, on, version])
+  return list
+}
 
 export interface DocLineInput { description: string; quantity: number; unit_price: number }
 type Row = { key: number; description: string; quantity: string; price: string }
@@ -61,6 +81,10 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
   const [description, setDescription] = useState(desc0 ?? '')
   const [send, setSend] = useState(false)
   const [asCharge, setAsCharge] = useState(true)
+  // דרישת תשלום חופשית ללקוח עם שעות פתוחות: לחייב אותן בדרישה, או להשאיר פתוחות. חייבים לבחור
+  const open = useOpenHours(client, type === 'payment_request' && !chargeIds?.length)
+  const [hoursChoice, setHoursChoice] = useState<'' | 'include' | 'leave'>('')
+  useEffect(() => setHoursChoice(''), [client])
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -68,7 +92,12 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
   useEffect(() => { setEmail(c?.email ?? '') }, [c?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const parsed = rows.map(r => ({ description: r.description.trim(), quantity: Number(r.quantity.replace(',', '.')) || 0, unit_price: toAgorot(r.price) ?? 0 }))
-  const total = parsed.reduce((s, l) => s + Math.round(l.quantity * l.unit_price), 0)
+  const billable = (open ?? []).filter(o => o.pv && o.pv.entry_ids.length && o.pv.rate > 0)
+  const unpriced = (open ?? []).filter(o => !billable.includes(o))
+  const hoursLines = hoursChoice === 'include' && type === 'payment_request' ? billable.map(o => ({
+    o, description: `${hours2(o.pv!.seconds).toLocaleString('he-IL')} שעות עבודה${o.title ? ` · ${o.title}` : ''}`, quantity: hours2(o.pv!.seconds), unit_price: o.pv!.rate,
+  })).filter(l => l.quantity > 0) : []
+  const total = parsed.reduce((s, l) => s + Math.round(l.quantity * l.unit_price), 0) + hoursLines.reduce((s, l) => s + Math.round(l.quantity * l.unit_price), 0)
   const setRow = (k: number, patch: Partial<Row>) => setRows(rs => rs.map(r => (r.key === k ? { ...r, ...patch } : r)))
   const addProduct = (id: string) => {
     const p = products.data?.find(x => x.id === id); if (!p) return
@@ -78,7 +107,8 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
   const submit = async () => {
     setError(null)
     if (!client) { setError('צריך לבחור לקוח'); return }
-    const lines = parsed.filter(l => l.description || l.unit_price)
+    if (type === 'payment_request' && billable.length && !hoursChoice) { setError('בחרו מה לעשות עם השעות שעוד לא חויבו'); return }
+    const lines = [...hoursLines.map(({ o: _o, ...l }) => l), ...parsed.filter(l => l.description || l.unit_price)]
     if (!lines.length) { setError('צריך לפחות שורה אחת'); return }
     if (lines.some(l => !l.description)) { setError('לכל שורה צריך תיאור'); return }
     if (lines.some(l => !(l.quantity > 0))) { setError('כמות לא תקינה'); return }
@@ -86,16 +116,41 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
     if (send && !email.trim()) { setError('צריך כתובת מייל כדי לשלוח'); return }
     if (!confirm(`להפיק ${ISSUE_TYPES[type]} על ${money(total)} ל${c?.name ?? 'לקוח'} בסאמיט?\nמסמך שהופק נשמר בסאמיט ולא נמחק (קבלה אפשר רק לבטל).`)) return
     setBusy(true)
+    // השעות נרשמות קודם כחיוב (מסמנות את הסשנים "חויב"), והדרישה מתקשרת לחיובים האלה.
+    // אם ההפקה נכשלת, החיובים נמחקים והשעות חוזרות להיות פתוחות
+    const made: string[] = []
+    try {
+      for (const l of hoursLines) {
+        const ch = await api.post<{ id: string }>('/charges', { client_id: client, project_id: l.o.project_id, from_time: true, entry_ids: l.o.pv!.entry_ids,
+          amount: Math.round(l.quantity * l.unit_price), description: l.description })
+        made.push(ch.id)
+      }
+      // שורות נוספות באותה דרישה: חיוב משלהן, כדי שגם הן ייכנסו ליתרה
+      const extra = parsed.filter(l => l.description || l.unit_price)
+      const extraSum = extra.reduce((t, l) => t + Math.round(l.quantity * l.unit_price), 0)
+      if (made.length && asCharge && extraSum > 0) {
+        const ch = await api.post<{ id: string }>('/charges', { client_id: client, project_id: project || null, amount: extraSum,
+          description: extra.map(l => l.description).join(', ').slice(0, 300) })
+        made.push(ch.id)
+      }
+    } catch (e) {
+      await Promise.all(made.map(id => api.del(`/charges/${id}`).catch(() => {})))
+      setError(msg(e)); setBusy(false); return
+    }
+    const linked = chargeIds?.length ? chargeIds : made
     try {
       const d = await api.post<Doc>('/documents', {
         type, client_id: client, project_id: project || null, lines, date: docDate, due_date: type === 'payment_request' && due ? due : null,
         description: description.trim() || null, payment: type === 'receipt' ? { method } : undefined,
         request_id: requestId, payment_id: paymentId, send_email: send, email: send ? email.trim() : null,
-        ...(type === 'payment_request' ? chargeIds?.length ? { charge_ids: chargeIds } : { as_charge: asCharge } : {}),
+        ...(type === 'payment_request' ? linked.length ? { charge_ids: linked, as_charge: false } : { as_charge: asCharge } : {}),
       })
       bump(); toast(`הופקה ${DOC_TYPES[d.sumit_type] ?? 'מסמך'} מס׳ ${d.number ?? ''}${send ? ' ונשלחה במייל' : ''}`)
       onDone?.(d); onClose()
-    } catch (e) { setError(msg(e)) } finally { setBusy(false) }
+    } catch (e) {
+      if (made.length) { await Promise.all(made.map(id => api.del(`/charges/${id}`).catch(() => {}))); bump() }
+      setError(msg(e))
+    } finally { setBusy(false) }
   }
 
   return (
@@ -118,6 +173,22 @@ export function DocumentForm({ clientId, projectId, type: type0 = 'payment_reque
           </div>
         </div>
 
+        {type === 'payment_request' && (billable.length > 0 || unpriced.length > 0) && (
+          <div className="doc-open" role="group" aria-label="שעות שעוד לא חויבו">
+            <b>ללקוח יש עבודה שעוד לא חויבה</b>
+            <ul>{(open ?? []).map(o => <li key={o.project_id ?? 'none'}>{o.title ?? 'בלי פרויקט'} · <span className="num">{fmtHours(o.seconds)}</span>
+              {o.pv && billable.includes(o) ? <> · {money(Math.round(hours2(o.pv.seconds) * o.pv.rate))}</> : <span className="mute"> · {o.pv ? 'אין תעריף לשעה' : 'לפי שיר או מחיר כולל'}, מחייבים דרך הפרויקט</span>}</li>)}</ul>
+            {billable.length > 0 && <div className="seg" role="radiogroup" aria-label="מה לעשות עם השעות">
+              <button type="button" role="radio" aria-checked={hoursChoice === 'include'} aria-pressed={hoursChoice === 'include'} onClick={() => setHoursChoice('include')}>לחייב אותן בדרישה הזו</button>
+              <button type="button" role="radio" aria-checked={hoursChoice === 'leave'} aria-pressed={hoursChoice === 'leave'} onClick={() => setHoursChoice('leave')}>הדרישה על משהו אחר</button>
+            </div>}
+            {hoursChoice === 'include' && <small className="mute">השעות ייכנסו כשורות במסמך ויסומנו "חויב". לעיגול שעות, משתמשים ב"לחיוב" בכרטיס הלקוח.</small>}
+            {hoursChoice === 'leave' && <small className="mute">השעות יישארו פתוחות ב"עבודה שלא חויבה".</small>}
+          </div>
+        )}
+        {hoursLines.length > 0 && <table className="doc-lines doc-hours"><tbody>{hoursLines.map(l => <tr key={l.o.project_id ?? 'none'}>
+          <td>{l.description}</td><td className="num">{l.quantity.toLocaleString('he-IL')}</td><td className="num">{fromAgorot(l.unit_price)}</td>
+          <td className="amt">{money(Math.round(l.quantity * l.unit_price))}</td><td /></tr>)}</tbody></table>}
         <table className="doc-lines">
           <thead><tr><th>תיאור</th><th>כמות</th><th>מחיר ליחידה (₪)</th><th>סה״כ</th><th /></tr></thead>
           <tbody>

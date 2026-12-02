@@ -852,3 +852,6 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .cp-hint .linkish { color: var(--gold-hi); text-decoration: underline; text-underline-offset: 3px }
 .list tr.has-notes td { border-bottom: 0 }
 .doc-note { margin: 0 0 10px; font-size: 13px }
+.doc-open { border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; display: grid; gap: 6px }
+.doc-open ul { margin: 0; padding-inline-start: 18px; font-size: 13.5px }
+.doc-hours td { opacity: .9 }
