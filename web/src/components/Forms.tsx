@@ -6,6 +6,7 @@ import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { Modal, FormShell } from './Modal'
 import { DeleteClient, DeleteProject } from './DangerDelete'
+import { DocumentForm, type DocLineInput } from './Finance'
 import { entrySeconds } from '../../../shared/time'
 import { toAgorot, fromAgorot, toLocalInput, fromLocalInput, money, hours, avaBg } from '../format'
 import { avatar, useLogoVersion } from '../three/overlay'
@@ -363,13 +364,16 @@ export function PaymentForm({ clientId, projectId, payment, onClose }: { clientI
 }
 
 // ---------------- חיוב (ידני או מתוך שעות) ----------------
-export function ChargeForm({ clientId, projectId, onClose }: { clientId: string; projectId?: string; onClose(): void }) {
+export function ChargeForm({ clientId, projectId, noProject, onClose }: { clientId: string; projectId?: string; noProject?: boolean; onClose(): void }) {
   const { bump, toast } = useStore()
+  // אחרי החיוב: מציעים להפיק עליו דרישת תשלום, עם אותן שורות
+  const [charged, setCharged] = useState<{ amount: number; projectId: string | null; lines: DocLineInput[] } | null>(null)
+  const [issue, setIssue] = useState(false)
   const f = useForm({ project_id: projectId ?? '', mode: 'time' as 'time' | 'product' | 'manual', songs: '1', amount: '', description: '', product_id: '', qty: '1', price: '' })
   const [pv, setPv] = useState<ChargePreview | null>(null)
   const prods = useData<Product[]>('/products')
   // ברירת מחדל: הפרויקט הפעיל הראשון של הלקוח
-  const [picked, setPicked] = useState(!!projectId)
+  const [picked, setPicked] = useState(!!projectId || !!noProject)
   const ready = useDefaultProject(clientId, id => { if (!picked) f.setV(s => (s.project_id ? s : { ...s, project_id: id })) })
   useEffect(() => {
     // מחכים לפרויקט ברירת המחדל, ומתעלמים מתשובה ישנה: אחרת הסכום של "בלי פרויקט"
@@ -399,8 +403,28 @@ export function ChargeForm({ clientId, projectId, onClose }: { clientId: string;
       ...(f.v.mode === 'time' ? { from_time: true, songs: Number(f.v.songs) || 0, entry_ids: pv!.entry_ids } : {}),
       ...(f.v.mode === 'product' && prod ? { product_id: prod.id, quantity: Number(f.v.qty) || 1, unit_price: toAgorot(f.v.price) ?? prod.price } : {}),
     })
-    bump(); toast(`נרשם חיוב של ${money(amount)}`); onClose()
+    bump(); toast(`נרשם חיוב של ${money(amount)}`)
+    if (amount <= 0) { onClose(); return }
+    // שורה למסמך: שעות × תעריף כשזה יוצא בדיוק אותו סכום, אחרת שורה אחת בסכום החיוב
+    const h = pv ? Math.round(pv.seconds / 36) / 100 : 0
+    const line: DocLineInput = f.v.mode === 'time' && pv?.mode === 'hourly' && h > 0 && Math.round(h * pv.rate) === amount
+      ? { description: f.v.description, quantity: h, unit_price: pv.rate }
+      : f.v.mode === 'product' && prod && Math.round((Number(f.v.qty) || 1) * (toAgorot(f.v.price) ?? prod.price)) === amount
+        ? { description: prod.name, quantity: Number(f.v.qty) || 1, unit_price: toAgorot(f.v.price) ?? prod.price }
+        : { description: f.v.description, quantity: 1, unit_price: amount }
+    setCharged({ amount, projectId: f.v.project_id || null, lines: [line] })
   })
+  if (charged && issue) return <DocumentForm clientId={clientId} projectId={charged.projectId} type="payment_request" lines={charged.lines} onClose={onClose} onDone={onClose} />
+  if (charged) return (
+    <Modal title="החיוב נרשם" onClose={onClose}>
+      <p style={{ marginTop: 0 }}>נרשם חיוב של <b className="num">{money(charged.amount)}</b>. הוא כבר מופיע ביתרה לגבייה.</p>
+      <p className="mute">להפיק עליו דרישת תשלום בסאמיט ולשלוח ללקוח?</p>
+      <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+        <button className="btn ghost" type="button" onClick={onClose}>לא עכשיו</button>
+        <button className="btn primary" type="button" onClick={() => setIssue(true)}>הפקת דרישת תשלום</button>
+      </div>
+    </Modal>
+  )
   const setMode = (mode: 'time' | 'product' | 'manual') => f.setV(s => ({ ...s, mode, amount: '', description: '' }))
   return (
     <Modal title="חיוב לקוח" onClose={onClose}>

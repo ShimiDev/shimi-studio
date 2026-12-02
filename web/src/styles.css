@@ -819,6 +819,24 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 /* פס "יש גרסה חדשה" (רענון אוטומטי אחרי עדכון) */
 .update-bar { position: fixed; bottom: 22px; inset-inline-start: 22px; z-index: 61; display: flex; align-items: center; gap: 12px; background: var(--pop-bg); border: 1px solid var(--line2); border-radius: 12px; padding: 8px 10px 8px 16px; font-size: 14px; box-shadow: var(--shadow-pop); animation: fade .2s }
 
+/* כרטיס "הסשן נשמר" אחרי עצירת שעון של לקוח: מציע לחייב מיד */
+.done-card { position: fixed; z-index: 31; bottom: 16px; inset-inline-end: 16px; width: 320px; max-width: calc(100% - 32px); background: var(--pop-bg); border: 1px solid var(--line2); border-top: 3px solid var(--dk, var(--gold)); border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow-pop); animation: fade .2s; display: grid; gap: 4px }
+.done-card .done-t { font-size: 14.5px; padding-inline-end: 22px }
+.done-card .done-sub { font-size: 12.5px }
+.done-card .done-acts { display: flex; gap: 8px; margin-top: 6px }
+.done-card .done-x { position: absolute; top: 8px; inset-inline-end: 8px }
+
+/* כרטיס לקוח: עבודה שלא חויבה */
+.cp-sum.has-open { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.cp-sum.panel.has-open > div.cp-open { --sc: var(--c-blue) }
+.cp-sum.panel.has-open > div:nth-child(3) { --sc: var(--c-green) }
+.cp-sum.panel.has-open > div:nth-child(4) { --sc: var(--c-purple) }
+.cp-open-rows { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 4px; width: 100% }
+.cp-open-rows li { display: flex; align-items: center; gap: 8px; font-size: 13px }
+.cp-open-rows li .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.cp-sum .cp-open-rows .btn { margin-top: 0 }
+.pill.open-h { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber) }
+
 /* הערות שנכתבו בסשן: מתחת לשורת הסשן, מוזחות פנימה */
 .sn { list-style: none; margin: 0 0 6px; padding: 4px 10px 6px; margin-inline-start: 22px; border-inline-start: 2px solid color-mix(in srgb, var(--gold) 40%, transparent); display: grid; gap: 2px; border-bottom: 1px solid var(--line) }
 .sn li { display: flex; gap: 10px; align-items: center; min-height: 30px; font-size: 13.5px }

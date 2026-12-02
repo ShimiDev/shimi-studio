@@ -51,7 +51,16 @@ interface Store {
   /** לאיזה פריט נכנס הסשן שרץ */
   setClockTrack(trackId: string | null): Promise<void>
   fail(e: unknown): void
+  /** סשן של לקוח שנעצר עכשיו: כרטיס קטן שמציע לחייב אותו מיד */
+  doneSession: DoneSession | null
+  dismissDone(): void
+  /** חלון החיוב הגלובלי: פרויקט = תמחור וסגירה, בלי פרויקט = חיוב מהשעות */
+  billing: { clientId: string; projectId: string | null } | null
+  openBilling(clientId: string, projectId: string | null): void
+  closeBilling(): void
 }
+
+export interface DoneSession { id: string; kind: WorkKind; seconds: number; clientId: string; clientName: string | null; projectId: string | null; projectTitle: string | null }
 
 const Ctx = createContext<Store>(null!)
 export const useStore = () => useContext(Ctx)
@@ -63,6 +72,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [now, setNow] = useState(Date.now())
   const [revealed, setRevealedState] = useState(false)
   const [version, setVersion] = useState(0)
+  const [doneSession, setDoneSession] = useState<DoneSession | null>(null)
+  const [billing, setBilling] = useState<{ clientId: string; projectId: string | null } | null>(null)
+  const doneT = useRef<number>(0)
   const toastT = useRef<number>(0)
   const hideT = useRef<number>(0)
 
@@ -96,21 +108,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => { if (!clock) return; const i = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(i) }, [clock])
   useEffect(() => { const v = () => document.visibilityState === 'visible' && refresh(); document.addEventListener('visibilitychange', v); return () => document.removeEventListener('visibilitychange', v) }, [refresh])
 
-  const announceStop = useCallback((s: (TimeEntry & { seconds: number }) | null, name?: string | null) => {
-    if (!s || s.kind === 'recording') return
-    toast(`נשמרו ${spoken(s.seconds)} ${workKind(s.kind).label}${name ? ` ל${name}` : ''}`)
+  // סשן של לקוח שנעצר: כרטיס "לחייב עכשיו?" במקום הודעה שנעלמת. סשן פרטי (בלי לקוח) = רק הודעה
+  const announceStop = useCallback((s: (TimeEntry & { seconds: number }) | null, prev?: RunningClock | null) => {
+    if (!s) return
+    if (!s.client_id) { toast(s.kind === 'recording' ? `ההקלטה נשמרה: ${spoken(s.seconds)}` : `נשמרו ${spoken(s.seconds)} ${workKind(s.kind).label}`); return }
+    setDoneSession({ id: s.id, kind: s.kind, seconds: s.seconds, clientId: s.client_id, clientName: prev?.client_name ?? null,
+      projectId: s.project_id ?? null, projectTitle: prev?.id === s.id ? prev.project_title : null })
+    clearTimeout(doneT.current)
+    doneT.current = window.setTimeout(() => setDoneSession(null), 45000)
   }, [toast])
+  const dismissDone = useCallback(() => { clearTimeout(doneT.current); setDoneSession(null) }, [])
+  const openBilling = useCallback((clientId: string, projectId: string | null) => { dismissDone(); setBilling({ clientId, projectId }) }, [dismissDone])
+  const closeBilling = useCallback(() => setBilling(null), [])
 
   const startClock: Store['startClock'] = useCallback(async (kind, clientId, opts = {}) => {
-    const prevName = clock?.client_name
+    const prev = clock
     try {
       const r = await api.post<{ running: RunningClock; stopped: (TimeEntry & { seconds: number }) | null }>('/clock/start', {
         kind, client_id: clientId, project_id: opts.projectId ?? null, is_client_present: !!opts.present, title: opts.title || null,
         ...(opts.trackId !== undefined ? { track_id: opts.trackId } : {}),
       })
       setClock(r.running); setNow(Date.now()); setRevealedState(false)
-      if (r.stopped && r.stopped.kind !== 'recording') announceStop(r.stopped, prevName)
-      else if (kind !== 'recording') toast(`שעון ${workKind(kind).label} התחיל${r.running.client_name ? ` ל${r.running.client_name}` : ''}`)
+      if (r.stopped) announceStop(r.stopped, prev)
+      if (kind !== 'recording') toast(`שעון ${workKind(kind).label} התחיל${r.running.client_name ? ` ל${r.running.client_name}` : ''}`)
       bump()
     } catch (e) { fail(e) }
   }, [clock, announceStop, toast, fail, bump])
@@ -118,12 +138,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const pauseClock = useCallback(async () => { try { setClock(await api.post('/clock/pause')) } catch (e) { fail(e) } }, [fail])
   const resumeClock = useCallback(async () => { try { setClock(await api.post('/clock/resume')) } catch (e) { fail(e) } }, [fail])
   const stopClock = useCallback(async () => {
-    const name = clock?.client_name
+    const prev = clock
     try {
       const r = await api.post<{ stopped: (TimeEntry & { seconds: number }) | null }>('/clock/stop')
       setClock(null); setRevealedState(false)
-      if (r.stopped?.kind === 'recording') toast(`ההקלטה נשמרה: ${spoken(r.stopped.seconds)}`)
-      else announceStop(r.stopped, name)
+      announceStop(r.stopped, prev)
       bump()
     } catch (e) { fail(e) }
   }, [clock, announceStop, toast, fail, bump])
@@ -219,8 +238,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Store>(() => ({
     inRoom, takeFreshEntry, endSession, emptyStudio, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock,
-    privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail,
-  }), [inRoom, takeFreshEntry, endSession, emptyStudio, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock, privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail])
+    privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail, doneSession, dismissDone, billing, openBilling, closeBilling,
+  }), [doneSession, dismissDone, billing, openBilling, closeBilling, inRoom, takeFreshEntry, endSession, emptyStudio, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock, privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail])
 
   return (
     <Ctx.Provider value={value}>

@@ -7,6 +7,7 @@ import { body, int, str } from '../lib/validate'
 import { getSettings } from './settings'
 import { SECONDS_SQL } from './clients'
 import { DOC_SQL, INCOME_SQL, OPEN_REQUEST } from './documents'
+import { unbilledFor } from './money'
 import { israelDate, israelMidnightUtc, addDays } from '../../shared/time'
 import type { Doc, FinanceSummary, OwnerDraw, Payment, WorkReport } from '../../shared/types'
 
@@ -23,6 +24,20 @@ function range(q: Record<string, string>): [string, string] {
 const utc = (from: string, to: string) => [israelMidnightUtc(from).toISOString(), israelMidnightUtc(addDays(to, 1)).toISOString()] as const
 
 export const finance = new Hono<AppEnv>()
+
+/** עבודה שעוד לא חויבה, בכל הלקוחות: שורה לכל לקוח ופרויקט. amount רק בתמחור לפי שעה */
+finance.get('/unbilled', async c => {
+  const db = c.env.DB
+  const client = c.req.query('client_id')
+  const ids = await all<{ id: string; name: string }>(db,
+    `SELECT DISTINCT cl.id, cl.name FROM time_entries t JOIN clients cl ON cl.id = t.client_id
+     WHERE t.ended_at IS NOT NULL AND t.charge_id IS NULL ${client ? 'AND cl.id = ?' : ''} ORDER BY cl.name`, ...(client ? [client] : []))
+  const rows = (await Promise.all(ids.map(async cl => (await unbilledFor(db, cl.id)).by.map(b => ({ client_id: cl.id, client_name: cl.name, ...b })))))
+    .flat().filter(r => r.seconds > 0)
+  const project = c.req.query('project_id')
+  const list = project ? rows.filter(r => r.project_id === project) : rows
+  return c.json({ rows: list, seconds: list.reduce((t, r) => t + r.seconds, 0), amount: list.reduce((t, r) => t + (r.amount ?? 0), 0) })
+})
 
 finance.get('/summary', async c => {
   const db = c.env.DB

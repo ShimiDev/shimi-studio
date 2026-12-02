@@ -24,6 +24,7 @@ import {
 
 interface Detail {
   client: ClientSummary
+  unbilled?: { seconds: number; by: { project_id: string | null; seconds: number }[] }
   projects: (Project & { seconds: number; charged: number })[]
   time: TimeEntry[]
   charges: Charge[]
@@ -292,6 +293,8 @@ function ClientPanel({ d, items, itemsOf, currentItem, onAction }: { d: Detail; 
   useLogoVersion()
   const img = avatar(c)
   const active = d.projects.filter(p => p.status === 'active')
+  const S = useStore()
+  const open = d.unbilled?.by.filter(b => b.seconds > 0) ?? []
   return (
     <div className="panel">
       <h4>באולפן עכשיו <button className="btn small ghost" type="button" onClick={() => onAction('edit')}>עריכה</button></h4>
@@ -304,6 +307,7 @@ function ClientPanel({ d, items, itemsOf, currentItem, onAction }: { d: Detail; 
         <div>סשן אחרון<b>{c.last_session ? date(c.last_session) : '—'}</b></div>
         <div className={c.balance > 0 ? 'due' : ''}>יתרה<b>{money(Math.max(0, c.balance))}</b></div>
         <div>תור הבא<b className="txt">{when(c.next_appt)}</b></div>
+        {open.length > 0 && <div className="due">לא חויב עדיין<b>{hours(d.unbilled!.seconds)}</b></div>}
       </div>
       {active.map(p => {
         const quote = p.quote_amount ? { now: p.charged, of: p.quote_amount, money: true } : p.quoted_hours ? { now: p.seconds / 3600, of: p.quoted_hours, money: false } : null
@@ -334,6 +338,8 @@ function ClientPanel({ d, items, itemsOf, currentItem, onAction }: { d: Detail; 
       )}
       <div className="acts">
         <button className="btn small" type="button" onClick={() => onAction('pay')}>רישום תשלום</button>
+        {open.length > 0 && <button className="btn small primary" type="button" title="חיוב השעות שעוד לא חויבו"
+          onClick={() => open.length === 1 ? S.openBilling(c.id, open[0].project_id) : onAction('sheet')}>לחיוב השעות</button>}
         <button className="btn small" type="button" onClick={() => onAction('charge')}>חיוב</button>
         <button className="btn small" type="button" onClick={() => onAction('appt')}>קביעת תור</button>
         <button className="btn small" type="button" onClick={() => onAction('time')}>הוספת סשן שהיה</button>

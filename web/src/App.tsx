@@ -11,6 +11,7 @@ import { SettingsPage } from './pages/Settings'
 import { MiniPlayer } from './components/MiniPlayer'
 import { ThemeToggle } from './components/ThemeToggle'
 import { AutoUpdate } from './components/AutoUpdate'
+import { SessionDoneCard, BillingHost } from './components/BillFlow'
 import { logout } from './Login'
 import { dayLong, time } from './format'
 import { workKind } from '../../shared/types'
@@ -92,6 +93,8 @@ export function App() {
         {route.page === 'settings' && <SettingsPage />}
       </main>
       <MiniPlayer />
+      <SessionDoneCard />
+      <BillingHost />
       <AutoUpdate />
       <div className="door" id="door"><span>האולפן</span></div>
       <div className="flash" id="flash" />
