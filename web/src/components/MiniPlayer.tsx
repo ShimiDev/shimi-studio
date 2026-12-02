@@ -14,7 +14,7 @@ export function MiniPlayer() {
   return (
     <div className="mini" style={{ ['--wc' as string]: k.color }}>
       {img && <img src={img} alt="" />}
-      <button className="pt" type="button" title="לחדר הבקרה" onClick={() => go({ page: 'control', clientId: clock.client_id ?? undefined })}>
+      <button className="pt" type="button" title="לאולפן" onClick={() => go({ page: 'control', clientId: clock.client_id ?? undefined })}>
         <b>{clock.client_name}</b><small>{k.label}{clock.paused_at ? ' · מושהה' : ''}</small>
       </button>
       <span className="ptime">{fmtClock(seconds)}</span>

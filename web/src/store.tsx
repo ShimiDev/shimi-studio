@@ -22,6 +22,8 @@ interface Store {
   inRoom: string | null
   /** סיום סשן: עוצר שעון שרץ על הלקוח, מוציא אותו מהחדר ומחזיר לרשת הלקוחות */
   endSession(clientId: string): Promise<void>
+  /** לרוקן את האולפן מכל מקום: כמו סיום סשן, אבל נשארים בעמוד (חוץ מהאולפן עצמו, שממנו חוזרים ללקוחות) */
+  emptyStudio(): Promise<void>
   /** true פעם אחת אם הלקוח נכנס לחדר עכשיו (אז הדמות נכנסת מהדלת). false = הוא כבר היה בחדר */
   takeFreshEntry(clientId: string): boolean
   /** לקוח שבדרך חזרה לכרטיס שלו (לאנימציה במסך הלקוחות) */
@@ -177,7 +179,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!route.clientId || route.clientId === inRoom || route.clientId === ended.current) return
     // כבר יש מישהו בחדר: לא מכניסים עוד לקוח עד שמסיימים את הסשן
     if (inRoom) {
-      toast('יש כבר לקוח בחדר. כדי להכניס מישהו אחר, קודם לוחצים "סיום סשן"', true)
+      toast('יש כבר לקוח באולפן. כדי להכניס מישהו אחר, קודם לוחצים "לרוקן את האולפן" למעלה', true)
       go({ page: 'control', clientId: inRoom })
       return
     }
@@ -200,11 +202,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     go({ page: 'clients' })
   }, [clock, stopClock, go, fail])
   const doneReturning = useCallback(() => setReturning(null), [])
+  const emptyStudio = useCallback(async () => {
+    const id = inRoom
+    if (!id) return
+    if (route.page === 'control') return endSession(id)
+    if (clock && clock.client_id === id) await stopClock()
+    ended.current = id
+    setLastRoom(null)
+    try {
+      await api.post('/clock/room/leave', { client_id: id })
+      toast('האולפן ריק. אפשר להכניס לקוח אחר')
+      if (route.page === 'clients') setReturning(id)
+      bump()
+    } catch (e) { fail(e); refresh() }
+  }, [inRoom, route.page, endSession, clock, stopClock, toast, fail, bump, refresh])
 
   const value = useMemo<Store>(() => ({
-    inRoom, takeFreshEntry, endSession, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock,
+    inRoom, takeFreshEntry, endSession, emptyStudio, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock,
     privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail,
-  }), [inRoom, takeFreshEntry, endSession, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock, privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail])
+  }), [inRoom, takeFreshEntry, endSession, emptyStudio, returning, doneReturning, route, go, toast, clock, seconds, startClock, setClockTitle, setClockTrack, pauseClock, resumeClock, stopClock, privacy, isRec, isSolo, revealed, setRevealed, version, bump, fail])
 
   return (
     <Ctx.Provider value={value}>

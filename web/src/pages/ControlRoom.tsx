@@ -123,17 +123,17 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
   const canNote = !!clientId || !!noteEntry
 
   // מה כתוב על השולחן
-  let deskTitle = name ?? 'אין לקוח בחדר'
+  let deskTitle = name ?? 'אין לקוח באולפן'
   const pTitle = activeProjects.find(p => p.id === projectId)?.title
   const where = (a?: string | null, b?: string | null) => [a, b].filter(Boolean).join(' · ')
   const tTitle = itemList.find(t => t.id === trackId)?.title
   let deskSub = clientId ? `${where(pTitle, tTitle)}${pTitle ? ' · ' : ''}מוכן להקלטה` : 'בחרו לקוח, או לחצו REC לסשן פרטי'
   let deskTime = 0
   if (isRec) { deskTitle = isSolo ? 'סשן פרטי' : (clock!.client_name ?? ''); deskSub = `${where(clock!.project_title, clock!.track_title)}${clock!.project_title ? ' · ' : ''}${clock!.paused_at ? 'מושהה' : 'מקליטים'}`; deskTime = seconds }
-  else if (working) { deskTitle = `${workKind(clock!.kind).label} · ${name}`; deskSub = `${where(clock!.project_title, clock!.track_title)}${clock!.project_title ? ' · ' : ''}${clock!.paused_at ? 'מושהה' : 'שעון עבודה רץ · הלקוח לא בחדר'}`; deskTime = seconds }
+  else if (working) { deskTitle = `${workKind(clock!.kind).label} · ${name}`; deskSub = `${where(clock!.project_title, clock!.track_title)}${clock!.project_title ? ' · ' : ''}${clock!.paused_at ? 'מושהה' : 'שעון עבודה רץ · הלקוח לא באולפן'}`; deskTime = seconds }
   else if (otherWork) { deskSub = `רץ שעון ${workKind(clock!.kind).label} ל${clock!.client_name}` }
 
-  const wlabel = isRec && !isSolo ? 'חדר ההקלטה' : working ? `חדר ההקלטה · ${workKind(clock!.kind).label} · ${name}` : name ? `חדר ההקלטה · ${name}` : 'חדר ההקלטה'
+  const wlabel = isRec && !isSolo ? 'האולפן' : working ? `האולפן · ${workKind(clock!.kind).label} · ${name}` : name ? `האולפן · ${name}` : 'האולפן'
   const hidden = privacy // פאנלים ריקים במקום נתונים
 
   return (
@@ -144,11 +144,11 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
             <ClientPanel d={detail.data!} items={itemList} itemsOf={activeProjects.find(p => p.id === itemsProject)?.title ?? null} currentItem={trackId} onAction={a => a === 'sheet' ? S.go({ page: 'client', clientId: clientId! }) : setDialog(a)} />
           ) : (
             <div className="panel">
-              <h4>בחדר עכשיו</h4>
-              <div className="mute">אין לקוח בחדר.</div>
+              <h4>באולפן עכשיו</h4>
+              <div className="mute">אין לקוח באולפן.</div>
               {dash.data?.next_up && <div style={{ marginTop: 8 }}>הבא בתור: <b>{dash.data.next_up.client_name ?? dash.data.next_up.title}</b> {when(dash.data.next_up.starts_at)}</div>}
               <div className="croom-pick">
-                <Combo items={pickItems} value="" ariaLabel="בחירת לקוח לחדר" placeholder="בחירת לקוח: הקלידו שם או פרויקט…"
+                <Combo items={pickItems} value="" ariaLabel="בחירת לקוח לאולפן" placeholder="בחירת לקוח: הקלידו שם או פרויקט…"
                   onChange={id => id && S.go({ page: 'control', clientId: id })} empty="לא נמצא לקוח בשם הזה" />
               </div>
               <div className="acts">
@@ -179,7 +179,7 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
           <div className="onair">ON AIR</div>
           <div className="windowframe">
             <div className="window">
-              {gl ? <canvas ref={canvas} aria-label="חדר ההקלטה מבעד לחלון" /> : <div className="nogl">הדפדפן הזה לא מציג תלת־ממד. כאן אמור להופיע חדר ההקלטה.</div>}
+              {gl ? <canvas ref={canvas} aria-label="האולפן מבעד לחלון" /> : <div className="nogl">הדפדפן הזה לא מציג תלת־ממד. כאן אמור להופיע האולפן.</div>}
               <div className="glass" />
               <div className="wlabel">{wlabel}</div>
             </div>
@@ -233,7 +233,7 @@ export function ControlRoom({ clientId: routeClient }: { clientId?: string }) {
             )}
             {clientId && (
               <button className="btn small endsess" type="button" disabled={leaving} onClick={endSession}
-                title="עוצר את השעון אם רץ, והלקוח יוצא מהחדר וחוזר לכרטיס שלו">{leaving ? 'יוצאים…' : 'סיום סשן'}</button>
+                title="עוצר את השעון אם רץ, והלקוח יוצא מהאולפן וחוזר לכרטיס שלו">{leaving ? 'יוצאים…' : 'סיום סשן'}</button>
             )}
           </div>
         </div>
@@ -287,7 +287,7 @@ function ClientPanel({ d, items, itemsOf, currentItem, onAction }: { d: Detail; 
   const active = d.projects.filter(p => p.status === 'active')
   return (
     <div className="panel">
-      <h4>בחדר עכשיו <button className="btn small ghost" type="button" onClick={() => onAction('edit')}>עריכה</button></h4>
+      <h4>באולפן עכשיו <button className="btn small ghost" type="button" onClick={() => onAction('edit')}>עריכה</button></h4>
       <div className="client-top">
         {img && <img src={img} alt="" style={{ background: avaBg(c) }} />}
         <div><h3><LogoBadge c={c} />{c.name}</h3><div className="mute" style={{ fontSize: 13 }}>{[c.project_title, (c.type_label ?? CLIENT_KINDS[c.kind])].filter(Boolean).join(' · ')}</div></div>
@@ -329,7 +329,7 @@ function ClientPanel({ d, items, itemsOf, currentItem, onAction }: { d: Detail; 
         <button className="btn small" type="button" onClick={() => onAction('pay')}>רישום תשלום</button>
         <button className="btn small" type="button" onClick={() => onAction('charge')}>חיוב</button>
         <button className="btn small" type="button" onClick={() => onAction('appt')}>קביעת תור</button>
-        <button className="btn small" type="button" onClick={() => onAction('time')}>הוספת שעות</button>
+        <button className="btn small" type="button" onClick={() => onAction('time')}>הוספת סשן שהיה</button>
         <button className="btn small" type="button" onClick={() => onAction('project')}>פרויקט חדש</button>
         <button className="btn small" type="button" onClick={() => onAction('sheet')}>כרטיס לקוח מלא</button>
       </div>

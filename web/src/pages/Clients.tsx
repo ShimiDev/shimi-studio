@@ -80,8 +80,8 @@ export function ClientsPage() {
               onClick={e => !(e.target as HTMLElement).closest('.quick, .go') && go({ page: 'client', clientId: c.id })}
               onKeyDown={e => e.key === 'Enter' && e.target === e.currentTarget && go({ page: 'client', clientId: c.id })}>
               <div className={`ava${inRoom === c.id ? ' empty' : ''}`} style={{ background: avaBg(c) }}
-                title={inRoom === c.id ? `${c.name} בחדר עכשיו` : undefined}>
-                {inRoom === c.id ? <span className="ava-out">בחדר</span> : img && <img src={img} alt="" />}
+                title={inRoom === c.id ? `${c.name} באולפן עכשיו` : undefined}>
+                {inRoom === c.id ? <span className="ava-out">באולפן</span> : img && <img src={img} alt="" />}
                 <div className="eq"><span /><span /><span /><span /></div>
               </div>
               <div>
@@ -89,10 +89,10 @@ export function ClientsPage() {
                   <LogoBadge c={c} />
                   <h3>{c.name}</h3>
                   {inRoom && inRoom !== c.id
-                  ? <button className="go busy" type="button" aria-disabled="true" title={`${roomName ?? 'לקוח אחר'} בחדר עכשיו. כדי להכניס את ${c.name}, קודם מסיימים את הסשן`}
-                      onClick={e => { e.stopPropagation(); toast(`${roomName ?? 'לקוח אחר'} בחדר עכשיו. קודם לוחצים "סיום סשן" בחדר הבקרה`, true) }}>תפוס</button>
-                  : <button className="go" type="button" aria-label={`כניסה לחדר עם ${c.name}`}
-                      onClick={e => { e.stopPropagation(); enter(c, e.currentTarget.closest('.card') as HTMLElement) }}>לחדר ←</button>}
+                  ? <button className="go busy" type="button" aria-disabled="true" title={`${roomName ?? 'לקוח אחר'} באולפן עכשיו. כדי להכניס את ${c.name}, קודם מרוקנים את האולפן`}
+                      onClick={e => { e.stopPropagation(); toast(`${roomName ?? 'לקוח אחר'} באולפן עכשיו. קודם לוחצים "לרוקן את האולפן" למעלה`, true) }}>תפוס</button>
+                  : <button className="go" type="button" aria-label={`כניסה לאולפן עם ${c.name}`}
+                      onClick={e => { e.stopPropagation(); enter(c, e.currentTarget.closest('.card') as HTMLElement) }}>לאולפן ←</button>}
                 </div>
                 <div className="sub">{[(c.type_label ?? CLIENT_KINDS[c.kind]), activeProjects(c.active_projects)].filter(Boolean).join(' · ')}</div>
                 <div className="sub">תור הבא: {when(c.next_appt)}</div>

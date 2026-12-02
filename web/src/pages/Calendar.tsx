@@ -144,8 +144,8 @@ export function CalendarPage() {
           <div className="row">
             <button className="btn" style={{ background: 'var(--panel)' }} type="button" onClick={() => { const id = edit.appt!.client_id!; setEdit(null); go({ page: 'client', clientId: id }) }}>כרטיס {edit.appt.client_name}</button>
             {inRoom && inRoom !== edit.appt.client_id
-              ? <button className="btn primary" type="button" disabled title="יש כבר לקוח בחדר. קודם מסיימים את הסשן שלו">החדר תפוס</button>
-              : <button className="btn primary" type="button" onClick={() => { const id = edit.appt!.client_id!; setEdit(null); go({ page: 'control', clientId: id }) }}>לחדר עם {edit.appt.client_name} ←</button>}
+              ? <button className="btn primary" type="button" disabled title="יש כבר לקוח באולפן. אפשר לרוקן את האולפן מהלחצן למעלה">האולפן תפוס</button>
+              : <button className="btn primary" type="button" onClick={() => { const id = edit.appt!.client_id!; setEdit(null); go({ page: 'control', clientId: id }) }}>לאולפן עם {edit.appt.client_name} ←</button>}
           </div>
         </div>
       )}

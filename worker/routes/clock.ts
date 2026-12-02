@@ -60,14 +60,18 @@ async function roomClient(db: D1Database): Promise<string | null> {
 const setRoom = (db: D1Database, id: string | null) =>
   db.prepare(`INSERT INTO settings (key, value) VALUES ('in_room', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(id))
 
-clock.get('/room', async c => c.json({ client_id: await roomClient(c.env.DB) }))
+clock.get('/room', async c => {
+  const id = await roomClient(c.env.DB)
+  const r = id ? await first<{ name: string }>(c.env.DB, `SELECT name FROM clients WHERE id = ?`, id) : null
+  return c.json({ client_id: id, name: r?.name ?? null })
+})
 
 clock.put('/room', async c => {
   const b = await body(c.req.raw)
   const id = str(b, 'client_id', { required: true })!
   must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ? AND archived_at IS NULL`, id), 'הלקוח לא נמצא')
   const cur = await roomClient(c.env.DB)
-  if (cur && cur !== id) fail(409, 'יש כבר לקוח בחדר. כדי להכניס מישהו אחר, קודם לוחצים "סיום סשן"')
+  if (cur && cur !== id) fail(409, 'יש כבר לקוח באולפן. כדי להכניס מישהו אחר, קודם לוחצים "לרוקן את האולפן" למעלה')
   await setRoom(c.env.DB, id).run()
   return c.json({ client_id: id })
 })
@@ -174,7 +178,7 @@ time.get('/', async c => {
   return c.json(rows)
 })
 
-/** הוספה ידנית: "שכחתי להפעיל שעון" */
+/** הוספה ידנית: סשן שכבר היה ולא הפעילו בו שעון */
 time.post('/', async c => {
   const b = await body(c.req.raw)
   const started = iso(b, 'started_at', { required: true })!
@@ -184,10 +188,12 @@ time.post('/', async c => {
   // project_id: null שנשלח במפורש = "בלי פרויקט". שדה חסר = הפרויקט הפעיל
   const project_id = 'project_id' in b ? str(b, 'project_id') : await defaultProject(c.env.DB, client_id)
   await checkProject(c.env.DB, project_id, client_id)
+  const track_id = str(b, 'track_id')
+  await checkTrack(c.env.DB, track_id, project_id)
   const id = uid()
   await run(c.env.DB,
-    `INSERT INTO time_entries (id, client_id, project_id, kind, started_at, ended_at, source, notes, title) VALUES (?,?,?,?,?,?, 'manual', ?, ?)`,
-    id, client_id, project_id, oneOf(b, 'kind', KINDS), started,
+    `INSERT INTO time_entries (id, client_id, project_id, track_id, kind, started_at, ended_at, source, notes, title) VALUES (?,?,?,?,?,?,?, 'manual', ?, ?)`,
+    id, client_id, project_id, track_id, oneOf(b, 'kind', KINDS), started,
     new Date(Date.parse(started) + minutes * 60000).toISOString(), str(b, 'notes', { max: 1000 }), str(b, 'title', { max: 160 }))
   return c.json(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, id), 201)
 })

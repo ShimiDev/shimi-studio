@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useStore, type Route } from './store'
+import { api } from './api'
 import { ClientsPage } from './pages/Clients'
 import { ControlRoom } from './pages/ControlRoom'
 import { ClientPage } from './pages/ClientPage'
@@ -15,7 +16,7 @@ import { workKind } from '../../shared/types'
 
 const TABS: { page: Route['page']; label: string }[] = [
   { page: 'clients', label: 'לקוחות' },
-  { page: 'control', label: 'חדר בקרה' },
+  { page: 'control', label: 'אולפן' },
   { page: 'calendar', label: 'יומן' },
   { page: 'money', label: 'ניהול כספים' },
   { page: 'settings', label: 'הגדרות' },
@@ -25,6 +26,34 @@ function Now() {
   const [d, setD] = useState(new Date())
   useEffect(() => { const i = setInterval(() => setD(new Date()), 30000); return () => clearInterval(i) }, [])
   return <span className="today">{dayLong(d)} · <span className="num">{time(d.toISOString())}</span></span>
+}
+
+/** "לרוקן את האולפן": מופיע למעלה בכל עמוד כשיש מישהו באולפן */
+function EmptyStudio() {
+  const { inRoom, emptyStudio, clock } = useStore()
+  const [room, setRoom] = useState<{ client_id: string | null; name: string | null } | null>(null)
+  const [busy, setBusy] = useState(false)
+  // השם של מי שבאולפן. מיד אחרי כניסה השרת אולי עוד לא עודכן, אז מנסים שוב
+  useEffect(() => {
+    if (!inRoom) return
+    let live = true, tries = 0
+    const load = () => api.get<{ client_id: string | null; name: string | null }>('/clock/room').then(r => {
+      if (!live) return
+      if (r.client_id === inRoom) setRoom(r); else if (++tries < 4) setTimeout(load, 700)
+    }).catch(() => {})
+    load()
+    return () => { live = false }
+  }, [inRoom])
+  if (!inRoom) return null
+  const name = room?.client_id === inRoom ? room.name : null
+  const stops = clock && clock.client_id === inRoom
+  return (
+    <button className="btn small empty-studio" type="button" disabled={busy}
+      title={`${name ?? 'הלקוח'} יוצא מהאולפן${stops ? ' והשעון שרץ לו נעצר ונשמר' : ''}, ואפשר להכניס לקוח אחר`}
+      onClick={async () => { setBusy(true); try { await emptyStudio() } finally { setBusy(false) } }}>
+      {busy ? 'מרוקנים…' : <>לרוקן את האולפן{name && <small> · {name}</small>}</>}
+    </button>
+  )
 }
 
 export function App() {
@@ -47,6 +76,7 @@ export function App() {
           ))}
         </nav>
         <span className="spacer" />
+        <EmptyStudio />
         <Now />
         <ThemeToggle />
         <button className="btn small logout-btn" type="button" onClick={logout} title="יציאה מהמערכת">יציאה</button>
@@ -61,7 +91,7 @@ export function App() {
         {route.page === 'settings' && <SettingsPage />}
       </main>
       <MiniPlayer />
-      <div className="door" id="door"><span>חדר הקלטה</span></div>
+      <div className="door" id="door"><span>האולפן</span></div>
       <div className="flash" id="flash" />
     </div>
   )
