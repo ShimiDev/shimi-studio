@@ -75,8 +75,10 @@ charges.get('/', async c => {
 
 /** תיקון חיוב: תיאור, סכום, תאריך, פרויקט. השעות שחויבו בו נשארות מחויבות */
 charges.patch('/:id', async c => {
-  const cur = must(await first<Charge>(c.env.DB, `SELECT * FROM charges WHERE id = ?`, c.req.param('id')))
+  const cur = must(await first<Charge & { document_id: string | null }>(c.env.DB, `SELECT * FROM charges WHERE id = ?`, c.req.param('id')))
   const b = await body(c.req.raw)
+  if ('amount' in b && cur.document_id && int(b, 'amount', { min: 0 }) !== cur.amount)
+    fail(409, 'על החיוב הזה הופקה דרישת תשלום בסאמיט, אז אי אפשר לשנות את הסכום. אפשר לשנות תיאור, תאריך ופרויקט')
   if ('project_id' in b) await projectOf(c.env.DB, str(b, 'project_id'), cur.client_id)
   await run(c.env.DB, `UPDATE charges SET description = ?, amount = ?, charged_at = ?, project_id = ? WHERE id = ?`,
     'description' in b ? str(b, 'description', { required: true, max: 300 }) : cur.description,
@@ -119,6 +121,8 @@ charges.post('/', async c => {
       if (ids.length !== shown.size) fail(409, 'השעות השתנו מאז שהטופס נפתח. סגרו ופתחו אותו שוב')
     }
     if (!ids.length && p.mode === 'hourly') fail(400, 'אין שעות פתוחות לחיוב')
+    // חיוב של 0 ש"ח היה מסמן את השעות כמחויבות והן היו נעלמות מהחשבון
+    if (p.mode === 'hourly' && (int(b, 'amount', { min: 0 }) ?? p.amount) === 0) fail(400, 'הסכום יוצא 0 ש"ח. בדקו את התעריף לשעה (בפרויקט, בלקוח או בהגדרות)')
     amount ??= p.amount
     description ??= p.description
     // מסמנים את השעות כמחויבות, כדי שלא יחויבו פעמיים
@@ -152,7 +156,10 @@ charges.post('/', async c => {
 
 charges.delete('/:id', async c => {
   const id = c.req.param('id')
-  must(await first(c.env.DB, `SELECT id FROM charges WHERE id = ?`, id))
+  const ch = must(await first<{ id: string; doc_number: number | null; doc_live: number | null }>(c.env.DB,
+    `SELECT ch.id, d.number AS doc_number, (d.id IS NOT NULL AND d.cancelled_at IS NULL AND d.closed_at IS NULL AND d.is_closed = 0) AS doc_live
+     FROM charges ch LEFT JOIN documents d ON d.id = ch.document_id WHERE ch.id = ?`, id))
+  if (ch.doc_live) fail(409, `על החיוב הזה הופקה דרישת תשלום${ch.doc_number ? ` מס' ${ch.doc_number}` : ''} בסאמיט. כדי למחוק את החיוב, קודם סוגרים את הדרישה בניהול כספים`)
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE time_entries SET charge_id = NULL WHERE charge_id = ?`).bind(id),
     c.env.DB.prepare(`UPDATE project_products SET charge_id = NULL WHERE charge_id = ?`).bind(id),

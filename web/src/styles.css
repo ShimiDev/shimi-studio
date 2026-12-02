@@ -851,3 +851,4 @@ td > .stitle, td > .stitle-in { margin-inline-start: 0; }
 .cp-hint { margin-top: 10px; font-size: 13px }
 .cp-hint .linkish { color: var(--gold-hi); text-decoration: underline; text-underline-offset: 3px }
 .list tr.has-notes td { border-bottom: 0 }
+.doc-note { margin: 0 0 10px; font-size: 13px }

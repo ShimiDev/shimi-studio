@@ -82,7 +82,7 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
   const [close, setClose] = useState(!!closeDefault)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [doc, setDoc] = useState<{ type: 'quote' | 'payment_request'; lines: DocLineInput[] } | null>(null)
+  const [doc, setDoc] = useState<{ type: 'quote' | 'payment_request'; lines: DocLineInput[]; chargeIds?: string[] } | null>(null)
 
   // ברירות מחדל לפי שיטת התמחור, פעם אחת כשהנתונים מגיעים
   if (b && hoursRows === null) {
@@ -132,13 +132,13 @@ export function BillDialog({ projectId, projectTitle, clientId, itemsDone, close
     if (!lines.length && !close) { setError('לא נבחר מה לחייב'); return }
     setBusy(true); setError(null)
     try {
-      await api.post(`/projects/${projectId}/bill`, { lines, close })
+      const r = await api.post<{ charges: { id: string }[] }>(`/projects/${projectId}/bill`, { lines, close })
       S.bump(); S.toast(lines.length ? `נרשם חיוב של ${money(total)}${close ? ' והפרויקט נסגר' : ''}` : 'הפרויקט נסגר')
-      if (then && lines.length) setDoc({ type: then, lines: docLines }); else onClose()
+      if (then && lines.length) setDoc({ type: then, lines: docLines, chargeIds: r.charges.map(x => x.id) }); else onClose()
     } catch (e) { setError(e instanceof ApiError ? e.message : 'משהו השתבש') } finally { setBusy(false) }
   }
 
-  if (doc) return <DocumentForm clientId={clientId} projectId={projectId} type={doc.type} lines={doc.lines} onClose={onClose} onDone={onClose} />
+  if (doc) return <DocumentForm clientId={clientId} projectId={projectId} type={doc.type} lines={doc.lines} chargeIds={doc.chargeIds} onClose={onClose} onDone={onClose} />
 
   return (
     <Modal title={`תמחור וסגירה · ${projectTitle}`} onClose={onClose} wide>
