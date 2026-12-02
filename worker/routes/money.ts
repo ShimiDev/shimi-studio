@@ -8,7 +8,7 @@ import { body, str, int, num, oneOf, iso } from '../lib/validate'
 import { getSettings } from './settings'
 import { SECONDS_SQL } from './clients'
 import type { BillingMode, ChargePreview, Charge, Client, Expense, Payment, Project } from '../../shared/types'
-import { BILLING_MODES } from '../../shared/types'
+import { BILLING_MODES, roundSeconds } from '../../shared/types'
 
 const METHODS = ['cash', 'bit', 'transfer', 'credit', 'check', 'other'] as const
 const CATEGORIES = ['equipment', 'software', 'rent', 'utilities', 'other'] as const
@@ -29,24 +29,34 @@ async function preview(db: D1Database, clientId: string, projectId: string | nul
 
   let rate: number
   let amount: number
+  // עיגול אחד לכל המסלולים (מההגדרות), על סך השעות הפתוחות
+  const billed = roundSeconds(seconds, settings.round_step, settings.round_dir)
   if (mode === 'hourly') {
     rate = project?.unit_price ?? client.hourly_rate ?? settings.default_rate
-    amount = Math.round((seconds / 3600) * rate)
+    amount = Math.round((Math.round(billed / 36) / 100) * rate)
   } else if (mode === 'per_song') {
     // מחיר לשיר: מהפרויקט, ואם אין, מההגדרות. לא נופלים לתעריף השעתי
     rate = project?.unit_price ?? settings.default_song_price ?? 0
     amount = rate * (songs ?? 0)
   } else {
     // מחיר כולל: מחייבים רק את מה שעוד לא חויב בפרויקט (למשל אחרי מקדמה)
-    rate = project?.unit_price ?? project?.quote_amount ?? 0
-    const already = project ? (await first<{ v: number }>(db, `SELECT COALESCE(SUM(amount),0) AS v FROM charges WHERE project_id = ?`, project.id))?.v ?? 0 : 0
+    rate = fixedPrice(project) ?? 0
+    const already = project ? await fixedCharged(db, project.id) : 0
     amount = Math.max(0, rate - already)
   }
-  const hours = (seconds / 3600).toFixed(1)
+  const hours = (Math.round(billed / 36) / 100).toLocaleString('he-IL')
   const description = mode === 'hourly' ? `${hours} שעות עבודה${project ? ` · ${project.title}` : ''}`
     : mode === 'per_song' ? `${songs ?? 0} שירים${project ? ` · ${project.title}` : ''}`
     : `${project ? project.title : 'פרויקט'} (${BILLING_MODES.fixed}, יתרה)`
-  return { mode, seconds, rate, songs, amount, entry_ids: entries.map(e => e.id), description }
+  return { mode, seconds, billed_seconds: billed, rate, songs, amount, entry_ids: entries.map(e => e.id), description }
+}
+
+/** מחיר כולל של פרויקט: מחיר שנקבע בפרויקט, ואם אין, הצעת המחיר. אותו סדר בכל המערכת */
+export const fixedPrice = (p: Pick<Project, 'unit_price' | 'quote_amount'> | null | undefined) => p ? p.unit_price ?? p.quote_amount ?? null : null
+/** כמה כבר חויב מתוך המחיר הכולל: בלי שעות, מוצרים ופריטי מחירון, שהם תוספות על המחיר */
+export async function fixedCharged(db: D1Database, projectId: string) {
+  return (await first<{ v: number }>(db, `SELECT COALESCE(SUM(amount),0) AS v FROM charges WHERE project_id = ? AND billed_seconds IS NULL AND product_id IS NULL
+    AND id NOT IN (SELECT charge_id FROM project_products WHERE charge_id IS NOT NULL)`, projectId))?.v ?? 0
 }
 
 /** שעות שעוד לא חויבו ללקוח, לפי פרויקט, עם הסכום לפי התעריף (רק בתמחור לפי שעה) */
@@ -109,6 +119,7 @@ charges.post('/', async c => {
   const stmts: D1PreparedStatement[] = []
   let amount = int(b, 'amount', { min: 0 })
   let description = str(b, 'description', { max: 300 })
+  let billedSec: number | null = null, realSec: number | null = null, hourRate: number | null = null
 
   if (b.from_time === true) {
     const p = await preview(c.env.DB, client_id, project_id, int(b, 'songs', { min: 0, max: 1000 }))
@@ -125,6 +136,7 @@ charges.post('/', async c => {
     if (p.mode === 'hourly' && (int(b, 'amount', { min: 0 }) ?? p.amount) === 0) fail(400, 'הסכום יוצא 0 ש"ח. בדקו את התעריף לשעה (בפרויקט, בלקוח או בהגדרות)')
     amount ??= p.amount
     description ??= p.description
+    if (p.mode === 'hourly' && ids.length) { billedSec = p.billed_seconds; realSec = p.seconds; hourRate = p.rate }
     // מסמנים את השעות כמחויבות, כדי שלא יחויבו פעמיים
     for (const eid of ids) {
       stmts.push(c.env.DB.prepare(`UPDATE time_entries SET charge_id = ? WHERE id = ? AND charge_id IS NULL`).bind(id, eid))
@@ -148,8 +160,9 @@ charges.post('/', async c => {
   if (amount == null) fail(400, 'חסר סכום')
   if (!description) fail(400, 'חסר תיאור')
   stmts.unshift(c.env.DB.prepare(
-    `INSERT INTO charges (id, client_id, project_id, description, amount, charged_at, product_id, quantity, unit_price) VALUES (?,?,?,?,?,?,?,?,?)`,
-  ).bind(id, client_id, project_id, description, amount, iso(b, 'charged_at') ?? nowIso(), product_id, quantity, unit_price))
+    `INSERT INTO charges (id, client_id, project_id, description, amount, charged_at, product_id, quantity, unit_price, billed_seconds, real_seconds) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+  ).bind(id, client_id, project_id, description, amount, iso(b, 'charged_at') ?? nowIso(), product_id,
+    quantity ?? (billedSec != null ? Math.round(billedSec / 36) / 100 : null), unit_price ?? hourRate, billedSec, realSec))
   await c.env.DB.batch(stmts)
   return c.json(await first<Charge>(c.env.DB, `SELECT * FROM charges WHERE id = ?`, id), 201)
 })
@@ -163,6 +176,7 @@ charges.delete('/:id', async c => {
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE time_entries SET charge_id = NULL WHERE charge_id = ?`).bind(id),
     c.env.DB.prepare(`UPDATE project_products SET charge_id = NULL WHERE charge_id = ?`).bind(id),
+    c.env.DB.prepare(`UPDATE tracks SET charge_id = NULL WHERE charge_id = ?`).bind(id),
     c.env.DB.prepare(`DELETE FROM charges WHERE id = ?`).bind(id),
   ])
   return c.json({ ok: true })

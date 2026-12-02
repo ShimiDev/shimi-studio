@@ -5,7 +5,7 @@ import { toAgorot, fromAgorot, money } from '../format'
 import { ApiError } from '../api'
 import { SumitPanel } from '../components/SumitPanel'
 import { logout } from '../Login'
-import { BILLING_MODES, PRODUCT_UNITS, type Settings, type BillingMode, type Product, type ProductUnit, type ClientType, type Contact } from '../../../shared/types'
+import { BILLING_MODES, PRODUCT_UNITS, type Settings, type BillingMode, type RoundStep, type RoundDir, type Product, type ProductUnit, type ClientType, type Contact } from '../../../shared/types'
 
 /** פרטי האולפן שמופיעים בזימונים */
 function StudioPanel({ data, save }: { data: Settings; save(p: Partial<Settings>): Promise<void> }) {
@@ -252,6 +252,17 @@ export function SettingsPage() {
             </div>
             <button className="btn small primary" type="submit">שמירה</button>
           </form>
+          <div className="field" style={{ marginTop: 14 }}><span>עיגול שעות לחיוב</span>
+            <div className="seg" role="radiogroup" aria-label="עיגול שעות">
+              {([[0, 'בלי'], [15, 'לרבע שעה'], [30, 'לחצי שעה'], [60, 'לשעה']] as [RoundStep, string][]).map(([v, l]) =>
+                <button key={v} type="button" role="radio" aria-checked={data.round_step === v} aria-pressed={data.round_step === v} onClick={() => save({ round_step: v })}>{l}</button>)}
+            </div>
+            {data.round_step > 0 && <div className="seg" role="radiogroup" aria-label="כיוון העיגול" style={{ marginTop: 6 }}>
+              {([['up', 'כלפי מעלה'], ['nearest', 'לקרוב']] as [RoundDir, string][]).map(([v, l]) =>
+                <button key={v} type="button" role="radio" aria-checked={data.round_dir === v} aria-pressed={data.round_dir === v} onClick={() => save({ round_dir: v })}>{l}</button>)}
+            </div>}
+            <small className="mute">חל על כל החיובים מהשעות: "לחייב עכשיו", חיוב לקוח, דרישת תשלום ותמחור וסגירה (שם אפשר לשנות לחיוב מסוים).</small>
+          </div>
         </div>
         <div className="panel">
           <h4>מע״מ</h4>

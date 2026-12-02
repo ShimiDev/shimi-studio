@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import type { AppEnv, Env } from '../env'
 import { pushCustomer } from '../lib/sumit'
-import { unbilledFor } from './money'
+import { unbilledFor, fixedPrice, fixedCharged } from './money'
 import { all, first, run, uid, must, nowIso, fail } from '../lib/db'
 import { body, str, oneOf, int, color, bool, num } from '../lib/validate'
 import { israelDayRange } from '../../shared/time'
@@ -10,6 +10,7 @@ import { getSettings } from './settings'
 import { projectTracks, projectContacts } from './tracks'
 import { APPT_LIST_SQL } from './calendar'
 import type { Appointment, Charge, Client, ClientSummary, Payment, Project, ProjectCard, TimeEntry, Note, Reminder } from '../../shared/types'
+import { roundSeconds } from '../../shared/types'
 
 const KINDS = ['artist', 'band', 'choir', 'podcast', 'other'] as const
 const BILLING = ['hourly', 'per_song', 'fixed'] as const
@@ -225,7 +226,7 @@ projects.get('/:id', async c => {
   const mode = project.billing_mode ?? settings.billing_mode
   const rate = mode === 'hourly' ? project.unit_price ?? client?.hourly_rate ?? settings.default_rate
     : mode === 'per_song' ? project.unit_price ?? settings.default_song_price ?? 0
-    : project.quote_amount ?? project.unit_price ?? 0
+    : fixedPrice(project) ?? 0
   const done = sessions.filter(t => t.ended_at)
   const sum = (xs: { seconds: number }[]) => xs.reduce((a, t) => a + Math.max(0, t.seconds), 0)
   const seconds = sum(done)
@@ -239,7 +240,9 @@ projects.get('/:id', async c => {
   const charged = charges.reduce((a, x) => a + x.amount, 0)
   const paid = payments.reduce((a, x) => a + x.amount, 0)
   const value = mode === 'hourly' ? Math.round(seconds / 3600 * rate) : mode === 'fixed' ? rate : null
-  const open_value = mode === 'hourly' ? Math.round(open_seconds / 3600 * rate) : mode === 'fixed' ? Math.max(0, rate - charged) : null
+  // שווי השעות הפתוחות: אחרי העיגול שבהגדרות, כמו בחיוב עצמו
+  const openBilled = roundSeconds(open_seconds, settings.round_step, settings.round_dir)
+  const open_value = mode === 'hourly' ? Math.round(Math.round(openBilled / 36) / 100 * rate) : mode === 'fixed' ? Math.max(0, rate - await fixedCharged(db, project.id)) : null
   return c.json({
     project, client, mode, rate, sessions, charges, payments, notes, tracks: trackList, contacts: people, appointments: appts,
     by_kind: [...byKind.values()].sort((a, b) => b.seconds - a.seconds),

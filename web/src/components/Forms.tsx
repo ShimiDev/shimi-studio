@@ -407,7 +407,7 @@ export function ChargeForm({ clientId, projectId, noProject, onClose }: { client
     bump(); toast(`נרשם חיוב של ${money(amount)}`)
     if (amount <= 0) { onClose(); return }
     // שורה למסמך: שעות × תעריף כשזה יוצא בדיוק אותו סכום, אחרת שורה אחת בסכום החיוב
-    const h = pv ? Math.round(pv.seconds / 36) / 100 : 0
+    const h = pv ? Math.round(pv.billed_seconds / 36) / 100 : 0
     const line: DocLineInput = f.v.mode === 'time' && pv?.mode === 'hourly' && h > 0 && Math.round(h * pv.rate) === amount
       ? { description: f.v.description, quantity: h, unit_price: pv.rate }
       : f.v.mode === 'product' && prod && Math.round((Number(f.v.qty) || 1) * (toAgorot(f.v.price) ?? prod.price)) === amount
@@ -439,6 +439,7 @@ export function ChargeForm({ clientId, projectId, noProject, onClose }: { client
         {f.v.mode === 'time' && pv && (
           <p className="mute" style={{ marginTop: 0 }}>
             {BILLING_MODES[pv.mode]} · שעות פתוחות לחיוב: <b>{hours(pv.seconds)}</b>
+            {pv.mode === 'hourly' && pv.billed_seconds !== pv.seconds && <> (אחרי עיגול: <b>{hours(pv.billed_seconds)}</b>)</>}
             {pv.mode === 'hourly' && <> · תעריף {money(pv.rate)}</>}
           </p>
         )}
