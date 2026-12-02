@@ -10,6 +10,7 @@ import { MoneyPage } from './pages/Money'
 import { SettingsPage } from './pages/Settings'
 import { MiniPlayer } from './components/MiniPlayer'
 import { ThemeToggle } from './components/ThemeToggle'
+import { AutoUpdate } from './components/AutoUpdate'
 import { logout } from './Login'
 import { dayLong, time } from './format'
 import { workKind } from '../../shared/types'
@@ -91,6 +92,7 @@ export function App() {
         {route.page === 'settings' && <SettingsPage />}
       </main>
       <MiniPlayer />
+      <AutoUpdate />
       <div className="door" id="door"><span>האולפן</span></div>
       <div className="flash" id="flash" />
     </div>
