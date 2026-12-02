@@ -60,6 +60,24 @@ async function roomClient(db: D1Database): Promise<string | null> {
 const setRoom = (db: D1Database, id: string | null) =>
   db.prepare(`INSERT INTO settings (key, value) VALUES ('in_room', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(JSON.stringify(id))
 
+/**
+ * לאיזה פרויקט (ופריט) כדאי לשייך, כדי שכל המסכים יציעו אותו דבר:
+ * for=session: התור של עכשיו, אחרת הפרויקט הפעיל שעבדו עליו אחרון.
+ * for=charge: הפרויקט שיש בו הכי הרבה שעות שלא חויבו (null = השעות הפתוחות בלי פרויקט), אחרת כמו session.
+ */
+clock.get('/suggest', async c => {
+  const client_id = c.req.query('client_id') ?? fail(400, 'חסר לקוח')
+  if (c.req.query('for') === 'charge') {
+    const open = await first<{ project_id: string | null }>(c.env.DB,
+      `SELECT t.project_id FROM time_entries t WHERE t.client_id = ? AND t.ended_at IS NOT NULL AND t.charge_id IS NULL
+       GROUP BY t.project_id ORDER BY SUM(julianday(t.ended_at) - julianday(t.started_at)) DESC LIMIT 1`, client_id)
+    if (open) return c.json({ project_id: open.project_id, track_id: null, title: null, open: true })
+  }
+  const appt = await currentAppt(c.env.DB, client_id)
+  if (appt?.project_id) return c.json({ project_id: appt.project_id, track_id: appt.track_id, title: appt.title, open: false })
+  return c.json({ project_id: await defaultProject(c.env.DB, client_id), track_id: null, title: null, open: false })
+})
+
 clock.get('/room', async c => {
   const id = await roomClient(c.env.DB)
   const r = id ? await first<{ name: string }>(c.env.DB, `SELECT name FROM clients WHERE id = ?`, id) : null
@@ -199,6 +217,22 @@ time.post('/', async c => {
 })
 
 /** שיוך סשן לפרויקט (או ביטול שיוך). שעות שכבר חויבו נשארות איפה שהן */
+/** סשן פרטי (הקלטה בלי לקוח) שהיה בעצם של לקוח: משייכים ללקוח ולפרויקט ברירת המחדל שלו, וההערות עוברות איתו */
+time.post('/:id/client', async c => {
+  const e = must(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, c.req.param('id')), 'הסשן לא נמצא')
+  if (e.client_id) fail(409, 'הסשן כבר שייך ללקוח')
+  if (!e.ended_at) fail(409, 'עצרו את השעון קודם')
+  const b = await body(c.req.raw)
+  const client_id = str(b, 'client_id', { required: true })!
+  must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, client_id), 'הלקוח לא נמצא')
+  const project_id = await defaultProject(c.env.DB, client_id)
+  await c.env.DB.batch([
+    c.env.DB.prepare(`UPDATE time_entries SET client_id = ?, project_id = ?, track_id = NULL WHERE id = ? AND client_id IS NULL`).bind(client_id, project_id, e.id),
+    c.env.DB.prepare(`UPDATE notes SET client_id = ? WHERE time_entry_id = ? AND client_id IS NULL`).bind(client_id, e.id),
+  ])
+  return c.json(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, e.id))
+})
+
 time.patch('/:id', async c => {
   const e = must(await first<TimeEntry>(c.env.DB, `SELECT * FROM time_entries WHERE id = ?`, c.req.param('id')))
   const b = await body(c.req.raw)

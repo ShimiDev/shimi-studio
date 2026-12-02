@@ -1,7 +1,7 @@
 // סיכום פרויקט: כל הסשנים, שעות לפי סוג עבודה, שווי לפי התמחור, מה חויב ומה שולם.
 // מוכן לחיוב, ואפשר להדפיס או לשמור כ-PDF ולשלוח ללקוח.
 import { Fragment, useState } from 'react'
-import { api } from '../api'
+import { api, ApiError } from '../api'
 import { useStore, useData } from '../store'
 import { money, hours, time, date, when } from '../format'
 import { SessionNotes, bySession } from '../components/SessionNotes'
@@ -70,7 +70,12 @@ export function ProjectPage({ projectId }: { projectId: string }) {
   ]
   const del = async (path: string, msg: string) => {
     if (!confirm(msg)) return
-    try { await api.del(path); S.bump(); S.toast('נמחק') } catch (e) { S.fail(e) }
+    try { await api.del(path); S.bump(); S.toast('נמחק') } catch (e) {
+      // חיוב שהופק עליו מסמך: מסבירים מה יקרה ושואלים שוב
+      if (e instanceof ApiError && e.status === 409 && path.startsWith('/charges/') && confirm(`${e.message}\n\nלמחוק בכל זאת?`)) {
+        try { await api.del(`${path}?force=1`); S.bump(); S.toast('נמחק') } catch (e2) { S.fail(e2) }
+      } else S.fail(e)
+    }
   }
 
   return (

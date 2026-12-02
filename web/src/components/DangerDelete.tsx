@@ -98,8 +98,8 @@ export function DeleteProject({ project, onClose, onDone }: { project: { id: str
       { n: i.items, label: 'פריטים ומשימות', note: 'יימחקו' },
       { n: i.products, label: 'מוצרים בפרויקט', note: 'יימחקו' },
       { n: i.sessions, label: 'סשנים', note: work ? 'יימחקו' : 'יישארו אצל הלקוח, בלי פרויקט' },
-      { n: i.charges, label: 'חיובים', note: work ? 'יימחקו' : 'יישארו אצל הלקוח' },
-      { n: i.payments, label: 'תשלומים', note: work ? 'יימחקו' : 'יישארו אצל הלקוח' },
+      { n: i.charges, label: 'חיובים', note: work ? 'יימחקו (חוץ ממה שהופק עליו מסמך בסאמיט)' : 'יישארו אצל הלקוח' },
+      { n: i.payments, label: 'תשלומים', note: work ? 'יימחקו (חוץ ממה שמחובר לקבלה)' : 'יישארו אצל הלקוח' },
       { n: i.appointments, label: 'תורים עתידיים', note: 'יישארו ביומן, בלי פרויקט' },
       { n: i.documents, label: 'מסמכים בסאמיט', note: 'לא נמחקים' },
     ]}

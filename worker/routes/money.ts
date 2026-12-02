@@ -157,9 +157,9 @@ charges.post('/', async c => {
 charges.delete('/:id', async c => {
   const id = c.req.param('id')
   const ch = must(await first<{ id: string; doc_number: number | null; doc_live: number | null }>(c.env.DB,
-    `SELECT ch.id, d.number AS doc_number, (d.id IS NOT NULL AND d.cancelled_at IS NULL AND d.closed_at IS NULL AND d.is_closed = 0) AS doc_live
+    `SELECT ch.id, d.number AS doc_number, (d.id IS NOT NULL AND d.cancelled_at IS NULL) AS doc_live
      FROM charges ch LEFT JOIN documents d ON d.id = ch.document_id WHERE ch.id = ?`, id))
-  if (ch.doc_live) fail(409, `על החיוב הזה הופקה דרישת תשלום${ch.doc_number ? ` מס' ${ch.doc_number}` : ''} בסאמיט. כדי למחוק את החיוב, קודם סוגרים את הדרישה בניהול כספים`)
+  if (ch.doc_live && c.req.query('force') !== '1') fail(409, `על החיוב הזה הופקה דרישת תשלום${ch.doc_number ? ` מס' ${ch.doc_number}` : ''} בסאמיט. אם מוחקים אותו, השעות שלו יחזרו להיות פתוחות לחיוב, והמסמך בסאמיט לא יימחק`)
   await c.env.DB.batch([
     c.env.DB.prepare(`UPDATE time_entries SET charge_id = NULL WHERE charge_id = ?`).bind(id),
     c.env.DB.prepare(`UPDATE project_products SET charge_id = NULL WHERE charge_id = ?`).bind(id),
@@ -200,6 +200,10 @@ payments.patch('/:id', async c => {
   if (cur.invoice_ref) fail(409, 'כבר הופקה קבלה על התשלום הזה')
   const b = await body(c.req.raw)
   const client_id = 'client_id' in b ? str(b, 'client_id') : cur.client_id
+  // תשלום שמחובר לקבלה בסאמיט: הסכום והלקוח נקבעים לפי הקבלה. אפשר לשנות פרויקט, אמצעי, תאריך והערה
+  if ((cur as Payment & { document_id?: string | null }).document_id
+    && (client_id !== cur.client_id || ('amount' in b && int(b, 'amount', { min: 1 }) !== cur.amount)))
+    fail(409, 'התשלום הזה מחובר לקבלה בסאמיט, אז אי אפשר לשנות סכום או לקוח. אם הקבלה שגויה, מבטלים אותה בניהול כספים')
   if (client_id) must(await first(c.env.DB, `SELECT id FROM clients WHERE id = ?`, client_id), 'הלקוח לא נמצא')
   const project_id = 'project_id' in b ? str(b, 'project_id') : client_id === cur.client_id ? cur.project_id : null
   await projectOf(c.env.DB, project_id, client_id)
@@ -213,8 +217,9 @@ payments.patch('/:id', async c => {
 })
 
 payments.delete('/:id', async c => {
-  const r = await run(c.env.DB, `DELETE FROM payments WHERE id = ? AND invoice_ref IS NULL`, c.req.param('id'))
-  if (!r.meta.changes) fail(404, 'לא נמצא, או שכבר הופקה עליו קבלה')
+  const p = must(await first<{ invoice_ref: string | null; document_id: string | null }>(c.env.DB, `SELECT invoice_ref, document_id FROM payments WHERE id = ?`, c.req.param('id')), 'התשלום לא נמצא')
+  if (p.invoice_ref || p.document_id) fail(409, 'על התשלום הזה הופקה קבלה בסאמיט. כדי למחוק אותו, מבטלים את הקבלה בניהול כספים, והתשלום יימחק איתה')
+  await run(c.env.DB, `DELETE FROM payments WHERE id = ?`, c.req.param('id'))
   return c.json({ ok: true })
 })
 

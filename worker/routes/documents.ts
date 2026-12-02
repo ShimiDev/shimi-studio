@@ -245,7 +245,9 @@ documents.post('/', async c => {
   if (!client.sumit_customer_id && r.CustomerID)
     stmts.push(db.prepare(`UPDATE clients SET sumit_customer_id = ? WHERE id = ? AND NOT EXISTS (SELECT 1 FROM clients WHERE sumit_customer_id = ?)`)
       .bind(r.CustomerID, client.id, r.CustomerID))
-  if (request) stmts.push(db.prepare(`UPDATE documents SET closed_at = ? WHERE id = ?`).bind(at, request.id))
+  // הדרישה נסגרת רק כשהקבלות עליה מכסות את כל הסכום. קבלה חלקית משאירה אותה פתוחה
+  if (request) stmts.push(db.prepare(`UPDATE documents SET closed_at = ? WHERE id = ?
+      AND (SELECT COALESCE(SUM(r.amount),0) FROM documents r WHERE r.request_id = ? AND r.cancelled_at IS NULL) >= amount`).bind(at, request.id, request.id))
   if (payment_id) stmts.push(db.prepare(`UPDATE payments SET document_id = (SELECT id FROM documents WHERE sumit_id = ?) WHERE id = ?`).bind(r.DocumentID, payment_id))
   if (charge_ids.length) stmts.push(db.prepare(`UPDATE charges SET document_id = (SELECT id FROM documents WHERE sumit_id = ?) WHERE id IN (${charge_ids.map(() => '?').join(',')}) AND document_id IS NULL`)
     .bind(r.DocumentID, ...charge_ids))

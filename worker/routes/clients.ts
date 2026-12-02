@@ -373,8 +373,12 @@ projects.delete('/:id', async c => {
     ...(work ? [
       `UPDATE reminders SET time_entry_id = NULL WHERE time_entry_id IN ${te}`,
       `UPDATE notes SET time_entry_id = NULL WHERE time_entry_id IN ${te}`,
+      // חיובים ותשלומים שמחוברים למסמך בסאמיט נשארים אצל הלקוח (בלי פרויקט), כדי שהיתרה תתאים למסמכים
+      `UPDATE time_entries SET project_id = NULL WHERE project_id = ?1 AND charge_id IN (SELECT id FROM charges WHERE project_id = ?1 AND document_id IS NOT NULL)`,
       `DELETE FROM time_entries WHERE project_id = ?1`,
+      `UPDATE charges SET project_id = NULL WHERE project_id = ?1 AND document_id IS NOT NULL`,
       `DELETE FROM charges WHERE project_id = ?1`,
+      `UPDATE payments SET project_id = NULL WHERE project_id = ?1 AND document_id IS NOT NULL`,
       `DELETE FROM payments WHERE project_id = ?1`,
     ] : [
       `UPDATE time_entries SET project_id = NULL WHERE project_id = ?1`,
